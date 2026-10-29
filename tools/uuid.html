@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UUID 生成 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  .toolbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px; }
+
+  .panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  textarea {
+    flex: 1; min-height: 0; margin: 0; padding: 14px 16px;
+    border: 0; outline: none; background: transparent; color: var(--text);
+    font-family: var(--font-mono); font-size: 13px; line-height: 1.7;
+    resize: none; white-space: pre; overflow: auto;
+  }
+  textarea::placeholder { color: var(--text-faint); }
+
+  .statusbar { gap: 14px; }
+  .status[data-kind="ok"] { color: var(--success); }
+  .status[data-kind="error"] { color: var(--danger); }
+
+  @media (max-width: 860px) { body { height: auto; overflow: auto; } textarea { height: 320px; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>UUID 生成</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <label>数量
+    <input type="number" id="count" value="5" min="1" max="500" style="width: 72px">
+  </label>
+  <label><input type="checkbox" id="upper"> 大写</label>
+  <label><input type="checkbox" id="nohyphen"> 去连字符</label>
+  <div class="spacer"></div>
+  <button class="btn primary" id="genBtn" type="button">生成</button>
+  <button class="btn" id="copyBtn" type="button">复制</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+</div>
+
+<main class="panes">
+  <textarea id="out" spellcheck="false" placeholder="点击「生成」，结果会显示在这里（每行一个）…"></textarea>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="info">算法：RFC 4122 v4（随机数）</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function one() {
+    var buf = new Uint8Array(16);
+    var g = (window.crypto || crypto).getRandomValues ? (window.crypto || crypto) : null;
+    if (!g) throw new Error('当前环境不支持随机数');
+    g.getRandomValues(buf);
+    buf[6] = (buf[6] & 0x0f) | 0x40;
+    buf[8] = (buf[8] & 0x3f) | 0x80;
+    var hex = [];
+    for (var i = 0; i < 16; i++) hex.push((buf[i] < 16 ? '0' : '') + buf[i].toString(16));
+    var s = hex.join('');
+    return s.slice(0, 8) + '-' + s.slice(8, 12) + '-' + s.slice(12, 16) +
+      '-' + s.slice(16, 20) + '-' + s.slice(20, 32);
+  }
+
+  function generate() {
+    var n = parseInt($('count').value, 10);
+    if (!isFinite(n) || n < 1) n = 1;
+    if (n > 500) n = 500;
+    $('count').value = n;
+    var upper = $('upper').checked;
+    var nohyphen = $('nohyphen').checked;
+    try {
+      var arr = [];
+      for (var i = 0; i < n; i++) {
+        var u = one();
+        if (upper) u = u.toUpperCase();
+        if (nohyphen) u = u.replace(/-/g, '');
+        arr.push(u);
+      }
+      $('out').value = arr.join('\n');
+      setStatus('已生成 ' + n + ' 个 UUID', 'ok');
+    } catch (e) {
+      setStatus('生成失败', 'error');
+      Toast.error('生成失败', String(e.message || e));
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  $('genBtn').addEventListener('click', generate);
+  $('copyBtn').addEventListener('click', function () {
+    if (!$('out').value) { Toast.info('没有可复制的内容'); return; }
+    copyText($('out').value).then(function (ok) {
+      if (ok) Toast.success('已复制'); else Toast.error('复制失败', '请手动选择');
+    });
+  });
+  $('clearBtn').addEventListener('click', function () {
+    $('out').value = '';
+    setStatus('已清空', 'idle');
+  });
+
+  generate();
+})();
+</script>
+</body>
+</html>

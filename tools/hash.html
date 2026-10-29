@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>哈希计算 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<script src="../assets/hashes.js"></script>
+<style>
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  .toolbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px; }
+  .toolbar .file-label {
+    display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+    border: 1px dashed var(--border-strong); border-radius: var(--radius-sm);
+    color: var(--text-dim); font-size: 13px; cursor: pointer;
+  }
+  .toolbar .file-label:hover { color: var(--text); border-color: var(--accent); }
+  .toolbar input[type="file"] { display: none; }
+
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); flex: 1; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .pane-head {
+    display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 14px;
+    border-bottom: 1px solid var(--border); background: var(--bg-soft); color: var(--text-dim); font-size: 12px; flex: none;
+  }
+  .pane-head .meta { margin-left: auto; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+  textarea {
+    flex: 1; min-height: 0; margin: 0; padding: 14px 16px; border: 0; outline: none; background: transparent;
+    color: var(--text); font-family: var(--font-mono); font-size: 13px; line-height: 1.65; resize: none;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  textarea::placeholder { color: var(--text-faint); }
+
+  pre {
+    flex: 1; min-height: 0; margin: 0; padding: 14px 16px; overflow: auto;
+    white-space: pre-wrap; word-break: break-all; background: transparent; color: var(--text);
+    font-family: var(--font-mono); font-size: 13px; line-height: 1.7;
+  }
+  pre:empty::before { content: attr(data-placeholder); color: var(--text-faint); }
+
+  .statusbar { gap: 14px; }
+  .status[data-kind="ok"] { color: var(--success); }
+  .status[data-kind="error"] { color: var(--danger); }
+
+  @media (max-width: 860px) {
+    body { height: auto; overflow: auto; }
+    .panes { grid-template-columns: 1fr; grid-template-rows: 300px 200px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>哈希计算</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <label>算法
+    <select id="algo">
+      <option value="md5">MD5</option>
+      <option value="sha1">SHA-1</option>
+      <option value="sha256" selected>SHA-256</option>
+      <option value="sha384">SHA-384</option>
+      <option value="sha512">SHA-512</option>
+    </select>
+  </label>
+  <button class="btn primary" id="calcBtn" type="button">计算</button>
+  <label class="file-label">加载文件
+    <input type="file" id="fileInput">
+  </label>
+  <div class="spacer"></div>
+  <button class="btn" id="copyBtn" type="button">复制</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+</div>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>输入</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <textarea id="left" spellcheck="false" placeholder="输入文本，或点击「加载文件」对文件求哈希…"></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>输出（十六进制）</span><span class="meta" id="rightMeta"></span></div>
+    <pre id="right" data-placeholder="哈希结果会显示在这里"></pre>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="srcInfo"></span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var leftEl = $('left');
+  var rightEl = $('right');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function bytesToHex(u8) {
+    var s = '';
+    for (var i = 0; i < u8.length; i++) s += ('0' + u8[i].toString(16)).slice(-2);
+    return s;
+  }
+
+  function compute(algo, bytes) {
+    if (algo === 'sha384' || algo === 'sha512') {
+      var subtle = window.crypto && window.crypto.subtle;
+      if (!subtle) {
+        return Promise.reject(new Error('此算法需通过 https 或 localhost 打开（当前 file:// 不可用）'));
+      }
+      var name = algo === 'sha384' ? 'SHA-384' : 'SHA-512';
+      return subtle.digest(name, bytes).then(function (buf) { return bytesToHex(new Uint8Array(buf)); });
+    }
+    var fn = window.Hashes[algo];
+    return Promise.resolve(fn(bytes));
+  }
+
+  function run(bytes, label, byteLen) {
+    var algo = $('algo').value;
+    compute(algo, bytes).then(function (hex) {
+      rightEl.textContent = hex;
+      $('rightMeta').textContent = hex.length + ' 字符';
+      setStatus('已计算 ' + algo.toUpperCase() + (label ? ' · ' + label : ''), 'ok');
+    }).catch(function (err) {
+      setStatus('计算失败', 'error');
+      Toast.error('计算失败', err.message || String(err));
+    });
+  }
+
+  function calcText() {
+    var text = leftEl.value;
+    if (text === '') { setStatus('输入为空', 'idle'); Toast.info('输入为空'); return; }
+    run(new TextEncoder().encode(text), null, text.length);
+  }
+
+  function loadFile(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var u8 = new Uint8Array(reader.result);
+      run(u8, file.name, u8.length);
+      $('srcInfo').textContent = file.name + ' · ' + u8.length + ' 字节';
+    };
+    reader.onerror = function () {
+      setStatus('读取失败', 'error');
+      Toast.error('读取文件失败');
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  var timer = null;
+  leftEl.addEventListener('input', function () {
+    $('leftMeta').textContent = leftEl.value.length.toLocaleString('en-US') + ' 字符';
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(calcText, 300);
+  });
+
+  $('algo').addEventListener('change', function () {
+    if (leftEl.value) calcText();
+  });
+  $('calcBtn').addEventListener('click', calcText);
+  $('fileInput').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (f) loadFile(f);
+  });
+  $('copyBtn').addEventListener('click', function () {
+    if (!rightEl.textContent) { Toast.info('没有可复制的内容'); return; }
+    copyText(rightEl.textContent).then(function (ok) {
+      if (ok) Toast.success('已复制'); else Toast.error('复制失败', '请手动选择');
+    });
+  });
+  $('clearBtn').addEventListener('click', function () {
+    leftEl.value = ''; rightEl.textContent = '';
+    $('leftMeta').textContent = '0 字符'; $('rightMeta').textContent = '';
+    $('srcInfo').textContent = ''; setStatus('已清空', 'idle');
+  });
+
+  $('leftMeta').textContent = '0 字符';
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTML Tools · 工具箱</title>
+<link rel="stylesheet" href="assets/theme.css">
+<script src="assets/theme.js"></script>
+<style>
+  .page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 56px 24px 72px;
+  }
+
+  .hero {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 32px;
+  }
+
+  .hero h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  .hero h1 span {
+    color: var(--accent);
+  }
+
+  .hero p {
+    margin: 8px 0 0;
+    color: var(--text-dim);
+    font-size: 14px;
+  }
+
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+
+  .search-row input {
+    flex: 1;
+    height: 38px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .count {
+    color: var(--text-faint);
+    font-size: 12px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+    gap: 16px;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .card:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 14px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .card h3 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .card p {
+    margin: 0;
+    color: var(--text-dim);
+    font-size: 13px;
+    line-height: 1.6;
+    flex: 1;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 14px;
+  }
+
+  .tag {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-faint);
+    font-size: 11px;
+  }
+
+  .empty {
+    padding: 60px 0;
+    color: var(--text-faint);
+    text-align: center;
+  }
+
+  .foot {
+    margin-top: 48px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    color: var(--text-faint);
+    font-size: 12px;
+  }
+
+  .foot code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-2);
+    color: var(--text-dim);
+  }
+
+  @media (max-width: 620px) {
+    .page {
+      padding: 36px 18px 56px;
+    }
+
+    .hero h1 {
+      font-size: 23px;
+    }
+
+    .grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div>
+      <h1>HTML <span>Tools</span></h1>
+      <p>纯前端小工具集合，双击即用，无需安装、无需联网。</p>
+    </div>
+    <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+  </header>
+
+  <div class="search-row">
+    <input id="search" type="search" placeholder="搜索工具…" autocomplete="off">
+    <span class="count" id="count"></span>
+  </div>
+
+  <main class="grid" id="grid"></main>
+  <p class="empty" id="empty" hidden>没有匹配的工具。</p>
+
+  <footer class="foot">
+    工具放在 <code>tools/</code> 目录，在 <code>tools/registry.js</code> 里登记后即出现在此处。
+  </footer>
+</div>
+
+<script src="tools/registry.js"></script>
+<script>
+(function () {
+  var grid = document.getElementById('grid');
+  var empty = document.getElementById('empty');
+  var count = document.getElementById('count');
+  var search = document.getElementById('search');
+  var tools = Array.isArray(window.HTML_TOOLS) ? window.HTML_TOOLS.slice() : [];
+
+  tools.sort(function (a, b) {
+    return (a.name || '').localeCompare(b.name || '', 'zh-CN');
+  });
+
+  function matches(tool, keyword) {
+    if (!keyword) return true;
+    var haystack = [tool.name, tool.desc]
+      .concat(tool.tags || [])
+      .join(' ')
+      .toLowerCase();
+    return haystack.indexOf(keyword) !== -1;
+  }
+
+  function createCard(tool) {
+    var card = document.createElement('a');
+    card.className = 'card';
+    card.href = tool.file;
+
+    var badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = tool.badge || '•';
+    card.appendChild(badge);
+
+    var title = document.createElement('h3');
+    title.textContent = tool.name || '未命名工具';
+    card.appendChild(title);
+
+    var desc = document.createElement('p');
+    desc.textContent = tool.desc || '';
+    card.appendChild(desc);
+
+    if (tool.tags && tool.tags.length) {
+      var tags = document.createElement('div');
+      tags.className = 'tags';
+      tool.tags.forEach(function (tag) {
+        var el = document.createElement('span');
+        el.className = 'tag';
+        el.textContent = tag;
+        tags.appendChild(el);
+      });
+      card.appendChild(tags);
+    }
+
+    return card;
+  }
+
+  function render(keyword) {
+    var visible = tools.filter(function (tool) {
+      return matches(tool, keyword);
+    });
+
+    grid.textContent = '';
+    visible.forEach(function (tool) {
+      grid.appendChild(createCard(tool));
+    });
+
+    empty.hidden = visible.length > 0;
+    count.textContent = keyword
+      ? visible.length + ' / ' + tools.length + ' 个工具'
+      : '共 ' + tools.length + ' 个工具';
+  }
+
+  search.addEventListener('input', function () {
+    render(search.value.trim().toLowerCase());
+  });
+
+  render('');
+})();
+</script>
+</body>
+</html>

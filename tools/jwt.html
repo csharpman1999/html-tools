@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JWT 解析 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  .input-wrap {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-soft);
+    flex: none;
+  }
+  .input-wrap textarea {
+    width: 100%;
+    min-height: 64px;
+    max-height: 160px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.6;
+    resize: vertical;
+    outline: none;
+  }
+  .input-wrap textarea:focus { border-color: var(--accent); }
+
+  .panes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    flex: 1;
+    min-height: 0;
+  }
+  .pane { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .pane-head {
+    display: flex; align-items: center; gap: 10px;
+    height: 32px; padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-soft); color: var(--text-dim); font-size: 12px; flex: none;
+  }
+  pre {
+    flex: 1; min-height: 0; margin: 0; padding: 14px 16px;
+    overflow: auto; white-space: pre-wrap; word-break: break-all;
+    background: transparent; color: var(--text);
+    font-family: var(--font-mono); font-size: 13px; line-height: 1.65;
+  }
+
+  .meta-row {
+    display: flex; flex-wrap: wrap; gap: 10px 18px;
+    padding: 9px 16px; border-top: 1px solid var(--border);
+    background: var(--bg-soft); color: var(--text-dim); font-size: 12px; flex: none;
+  }
+  .meta-row .item b { color: var(--text); font-weight: 600; }
+  .meta-row .state-ok { color: var(--success); }
+  .meta-row .state-bad { color: var(--danger); }
+
+  .statusbar { gap: 14px; }
+  .status[data-kind="ok"] { color: var(--success); }
+  .status[data-kind="error"] { color: var(--danger); }
+
+  @media (max-width: 860px) {
+    body { height: auto; overflow: auto; }
+    .panes { grid-template-columns: 1fr; grid-template-rows: 220px 220px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>JWT 解析</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <button class="btn primary" id="parseBtn" type="button">解析</button>
+  <button class="btn" id="copyBtn" type="button">复制全部</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+  <div class="spacer"></div>
+  <span class="meta" style="color:var(--text-faint);font-size:12px">仅本地解码，不校验签名</span>
+</div>
+
+<div class="input-wrap">
+  <textarea id="input" spellcheck="false" placeholder="粘贴 JWT（header.payload.signature）…"></textarea>
+</div>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>Header</span></div>
+    <pre id="headerOut" data-placeholder="解析后显示"></pre>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>Payload</span></div>
+    <pre id="payloadOut" data-placeholder="解析后显示"></pre>
+  </section>
+</main>
+
+<div class="meta-row" id="meta"></div>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function b64urlDecode(seg) {
+    var s = seg.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4 !== 0) s += '=';
+    var bin = atob(s);
+    var u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(u8);
+  }
+
+  function pretty(obj) {
+    return JSON.stringify(obj, null, 2);
+  }
+
+  function parse() {
+    var jwt = $('input').value.trim();
+    if (!jwt) { setStatus('请输入 JWT', 'idle'); Toast.info('请输入 JWT'); return; }
+    var parts = jwt.split('.');
+    if (parts.length !== 3) {
+      setStatus('格式错误：应包含 3 段', 'error');
+      Toast.error('格式错误', 'JWT 应由 header.payload.signature 三段组成');
+      return;
+    }
+    var header, payload;
+    try { header = JSON.parse(b64urlDecode(parts[0])); }
+    catch (e) {
+      setStatus('Header 解码失败', 'error');
+      Toast.error('Header 解码失败', '不是合法 Base64URL 或 JSON');
+      return;
+    }
+    try { payload = JSON.parse(b64urlDecode(parts[1])); }
+    catch (e) {
+      setStatus('Payload 解码失败', 'error');
+      Toast.error('Payload 解码失败', '不是合法 Base64URL 或 JSON');
+      return;
+    }
+
+    $('headerOut').textContent = pretty(header);
+    $('payloadOut').textContent = pretty(payload);
+
+    var sigBytes = Math.ceil(parts[2].replace(/=+$/, '').length * 6 / 8);
+    var items = [
+      '算法 <b>' + escapeHtml(header.alg != null ? header.alg : '—') + '</b>',
+      '类型 <b>' + escapeHtml(header.typ != null ? header.typ : '—') + '</b>',
+      '签名长度 <b>' + sigBytes + ' 字节</b>'
+    ];
+
+    if (payload.exp != null) {
+      var nowSec = Math.floor(Date.now() / 1000);
+      var exp = Number(payload.exp);
+      if (isFinite(exp)) {
+        if (exp < nowSec) {
+          items.push('过期 <span class="state-bad">已过期 ' + (nowSec - exp) + ' 秒前</span>');
+        } else {
+          items.push('过期 <span class="state-ok">剩余 ' + (exp - nowSec) + ' 秒</span>');
+        }
+      }
+    }
+    if (payload.iat != null) items.push('签发于 <b>' + new Date(Number(payload.iat) * 1000).toLocaleString('zh-CN') + '</b>');
+    if (payload.nbf != null) {
+      var nowSec2 = Math.floor(Date.now() / 1000);
+      items.push(Number(payload.nbf) > nowSec2 ? '生效时间未到' : '已生效');
+    }
+
+    $('meta').innerHTML = items.map(function (s) { return '<span class="item">' + s + '</span>'; }).join('');
+    setStatus('解析完成', 'ok');
+  }
+
+  function escapeHtml(t) {
+    return String(t).replace(/[&<>"]/g, function (c) {
+      if (c === '&') return '&amp;';
+      if (c === '<') return '&lt;';
+      if (c === '>') return '&gt;';
+      return '&quot;';
+    });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  $('parseBtn').addEventListener('click', parse);
+  $('copyBtn').addEventListener('click', function () {
+    var text = 'Header:\n' + $('headerOut').textContent + '\n\nPayload:\n' + $('payloadOut').textContent;
+    if (!$('headerOut').textContent) { Toast.info('没有可复制的内容'); return; }
+    copyText(text).then(function (ok) {
+      if (ok) Toast.success('已复制'); else Toast.error('复制失败', '请手动选择');
+    });
+  });
+  $('clearBtn').addEventListener('click', function () {
+    $('input').value = '';
+    $('headerOut').textContent = '';
+    $('payloadOut').textContent = '';
+    $('meta').innerHTML = '';
+    setStatus('已清空', 'idle');
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); parse(); }
+  });
+})();
+</script>
+</body>
+</html>

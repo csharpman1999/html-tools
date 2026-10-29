@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>随机生成 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .toolbar input[type="number"] {
+    height: 32px; padding: 0 8px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 13px; outline: none;
+  }
+  .toolbar input[type="number"]:focus { border-color: var(--accent); }
+
+  .cfg { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+  .grp { margin-bottom: 18px; }
+  .grp:last-child { margin-bottom: 0; }
+  .grp-title { margin-bottom: 8px; color: var(--text-dim); font-size: 12px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-dim); font-size: 12px; cursor: pointer;
+  }
+  .chip input { margin: 0; accent-color: var(--accent); }
+  .chip.on { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+
+  .inp {
+    width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+    font-family: var(--font-mono); font-size: 13px; outline: none;
+  }
+  .inp:focus { border-color: var(--accent); }
+  .inp::placeholder { color: var(--text-faint); font-family: var(--font-sans); }
+
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; min-width: 0; }
+
+  .tip { margin-top: 6px; color: var(--text-faint); font-size: 12px; }
+
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+  .opt { display: inline-flex; align-items: center; gap: 7px; color: var(--text-dim); font-size: 13px; cursor: pointer; }
+  .opt input { margin: 0; accent-color: var(--accent); }
+
+  .pool {
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface-2); color: var(--text-dim);
+    font-family: var(--font-mono); font-size: 12px; line-height: 1.7;
+    word-break: break-all; max-height: 96px; overflow: auto;
+  }
+  .pool.empty { color: var(--danger); }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>随机生成</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <label>预设
+    <select id="preset">
+      <optgroup label="字符">
+        <option value="str">随机字符串</option>
+        <option value="pwd" selected>随机密码</option>
+        <option value="strong">强密码（24 位）</option>
+        <option value="pin">数字 PIN</option>
+        <option value="hex">十六进制 Key</option>
+        <option value="custom">自定义</option>
+      </optgroup>
+      <optgroup label="用户名">
+        <option value="user">随机用户名</option>
+      </optgroup>
+    </select>
+  </label>
+  <label>数量
+    <input type="number" id="count" value="5" min="1" max="200" style="width: 68px">
+  </label>
+  <label id="lenWrap">长度
+    <input type="number" id="len" value="16" min="1" max="256" style="width: 68px">
+  </label>
+  <button class="btn primary" id="genBtn" type="button">生成</button>
+  <div class="spacer"></div>
+  <button class="btn" id="copyBtn" type="button">复制</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+</div>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head">字符集与规则 <span class="meta" id="poolMeta">—</span></div>
+
+    <div class="cfg" id="charCfg">
+      <div class="grp">
+        <div class="grp-title">字符类别</div>
+        <div class="chips">
+          <label class="chip on"><input type="checkbox" id="cLower" checked>小写 a-z</label>
+          <label class="chip on"><input type="checkbox" id="cUpper" checked>大写 A-Z</label>
+          <label class="chip on"><input type="checkbox" id="cDigit" checked>数字 0-9</label>
+          <label class="chip on"><input type="checkbox" id="cSymbol">符号 !@#$</label>
+        </div>
+      </div>
+
+      <div class="grp">
+        <div class="grp-title">自定义字符集（追加到上方类别）</div>
+        <input class="inp" id="custom" placeholder="例如 甲乙丙丁 或 任意字符">
+      </div>
+
+      <div class="grp">
+        <div class="grp-title">排除字符</div>
+        <input class="inp" id="exclude" placeholder="出现在这里的字符不会被使用">
+        <div class="chips" style="margin-top: 8px">
+          <button class="btn" id="exAmbig" type="button">排除易混淆 0O1lI</button>
+          <button class="btn" id="exSymbol" type="button">排除符号</button>
+          <button class="btn" id="exClear" type="button">清空排除</button>
+        </div>
+      </div>
+
+      <div class="grp">
+        <div class="grp-title">规则</div>
+        <div class="stack">
+          <label class="opt"><input type="checkbox" id="perClass" checked>每个类别至少出现一次</label>
+          <label class="opt"><input type="checkbox" id="noRepeat" checked>不允许连续重复字符</label>
+          <label class="opt"><input type="checkbox" id="letterStart" checked>以字母开头</label>
+          <label class="opt"><input type="checkbox" id="dedupe" checked>生成结果去重</label>
+        </div>
+      </div>
+
+      <div class="grp">
+        <div class="grp-title">最终字符集</div>
+        <div class="pool" id="pool">—</div>
+      </div>
+    </div>
+
+    <div class="cfg" id="userCfg" hidden>
+      <div class="grp">
+        <div class="grp-title">结构</div>
+        <select id="uStyle" class="inp">
+          <option value="an">形容词 + 名词</option>
+          <option value="n">仅名词</option>
+        </select>
+      </div>
+      <div class="grp">
+        <div class="grp-title">分隔符</div>
+        <select id="uSep" class="inp">
+          <option value="_">下划线 _</option>
+          <option value="-">连字符 -</option>
+          <option value=".">点号 .</option>
+          <option value="">不加分隔符</option>
+        </select>
+      </div>
+      <div class="grp">
+        <div class="grp-title">数字位数</div>
+        <input class="inp" id="uDigits" type="number" value="2" min="0" max="6" style="font-family: var(--font-sans)">
+        <div class="tip">0 表示不带数字后缀，例如 brave_panda_42</div>
+      </div>
+      <div class="grp">
+        <div class="grp-title">词库</div>
+        <div class="pool" id="userPool">—</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head">生成结果 <span class="meta" id="outMeta">0 条</span></div>
+    <textarea id="out" spellcheck="false" placeholder="点击「生成」，结果会显示在这里（每行一条）…"></textarea>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="hint">随机源：Web Crypto（无偏取样）</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  var SETS = {
+    lower: 'abcdefghijklmnopqrstuvwxyz',
+    upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+    digit: '0123456789',
+    symbol: '!@#$%^&*()-_=+[]{};:,.?/~'
+  };
+
+  var ADJ = ['swift', 'brave', 'calm', 'clever', 'cosmic', 'crimson', 'eager', 'fuzzy',
+    'gentle', 'golden', 'happy', 'hidden', 'jolly', 'lucky', 'mighty', 'misty',
+    'nimble', 'quiet', 'rapid', 'silver', 'sunny', 'vivid', 'wild', 'bold',
+    'frosty', 'lunar', 'solid', 'witty'];
+  var NOUN = ['panda', 'tiger', 'otter', 'falcon', 'comet', 'maple', 'river', 'cloud',
+    'ember', 'harbor', 'meadow', 'ninja', 'orbit', 'pepper', 'quartz', 'rocket',
+    'shadow', 'sparrow', 'thunder', 'velvet', 'walrus', 'willow', 'zebra', 'badger',
+    'cedar', 'coral', 'dragon', 'echo', 'forest', 'glacier'];
+
+  var PRESETS = {
+    str: { mode: 'chars', len: 16, sets: { lower: 1, upper: 1, digit: 1, symbol: 0 }, custom: '', exclude: '', perClass: 0, noRepeat: 0, letterStart: 0 },
+    pwd: { mode: 'chars', len: 16, sets: { lower: 1, upper: 1, digit: 1, symbol: 1 }, custom: '', exclude: '0O1lI', perClass: 1, noRepeat: 1, letterStart: 1 },
+    strong: { mode: 'chars', len: 24, sets: { lower: 1, upper: 1, digit: 1, symbol: 1 }, custom: '', exclude: '', perClass: 1, noRepeat: 1, letterStart: 1 },
+    pin: { mode: 'chars', len: 6, sets: { lower: 0, upper: 0, digit: 1, symbol: 0 }, custom: '', exclude: '', perClass: 0, noRepeat: 0, letterStart: 0 },
+    hex: { mode: 'chars', len: 32, sets: { lower: 0, upper: 0, digit: 0, symbol: 0 }, custom: '0123456789abcdef', exclude: '', perClass: 0, noRepeat: 0, letterStart: 0 },
+    user: { mode: 'user' }
+  };
+
+  function randInt(n) {
+    if (n <= 1) return 0;
+    var c = window.crypto || window.msCrypto;
+    if (c && c.getRandomValues) {
+      var buf = new Uint32Array(1);
+      var limit = 4294967296 - (4294967296 % n);
+      for (var i = 0; i < 64; i++) {
+        c.getRandomValues(buf);
+        if (buf[0] < limit) return buf[0] % n;
+      }
+    }
+    return Math.floor(Math.random() * n);
+  }
+
+  function clampInt(v, min, max, dft) {
+    var n = parseInt(v, 10);
+    if (!isFinite(n)) n = dft;
+    return n < min ? min : n > max ? max : n;
+  }
+
+  function shuffle(arr) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = randInt(i + 1);
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function isLetter(ch) { return /[A-Za-z]/.test(ch); }
+
+  function excludeMap() {
+    var map = Object.create(null);
+    Array.from($('exclude').value).forEach(function (ch) { map[ch] = 1; });
+    return map;
+  }
+
+  function buildPool() {
+    var ex = excludeMap();
+    var seen = Object.create(null);
+    var pool = [];
+    var classes = [];
+    ['lower', 'upper', 'digit', 'symbol'].forEach(function (k) {
+      var box = $('c' + k.charAt(0).toUpperCase() + k.slice(1));
+      if (!box.checked) return;
+      var cls = [];
+      Array.from(SETS[k]).forEach(function (ch) {
+        if (ex[ch]) return;
+        cls.push(ch);
+        if (!seen[ch]) { seen[ch] = 1; pool.push(ch); }
+      });
+      if (cls.length) classes.push(cls);
+    });
+    var custom = $('custom').value;
+    if (custom) {
+      var ccls = [];
+      Array.from(custom).forEach(function (ch) {
+        if (ex[ch] || ch === '\n' || ch === '\r' || ch === '\t') return;
+        ccls.push(ch);
+        if (!seen[ch]) { seen[ch] = 1; pool.push(ch); }
+      });
+      if (ccls.length) classes.push(ccls);
+    }
+    return { pool: pool, classes: classes };
+  }
+
+  function pickDifferent(pool, avoid) {
+    if (pool.length < 2) return pool[0];
+    for (var i = 0; i < 24; i++) {
+      var ch = pool[randInt(pool.length)];
+      if (ch !== avoid) return ch;
+    }
+    var idx = pool.indexOf(avoid);
+    return pool[(idx + 1 + randInt(pool.length - 1)) % pool.length];
+  }
+
+  function genChars(len, info) {
+    var pool = info.pool;
+    var noRepeat = $('noRepeat').checked;
+    var out = [];
+
+    if ($('perClass').checked && info.classes.length > 1) {
+      info.classes.forEach(function (cls) {
+        if (out.length < len) out.push(cls[randInt(cls.length)]);
+      });
+    }
+    while (out.length < len) {
+      var ch = pool[randInt(pool.length)];
+      if (noRepeat && out.length && ch === out[out.length - 1]) ch = pickDifferent(pool, ch);
+      out.push(ch);
+    }
+    shuffle(out);
+
+    if (noRepeat) {
+      for (var i = 1; i < out.length; i++) {
+        if (out[i] !== out[i - 1]) continue;
+        var fixed = false;
+        for (var j = i + 1; j < out.length; j++) {
+          if (out[j] !== out[i - 1] && out[j] !== out[i + 1]) {
+            var t = out[i]; out[i] = out[j]; out[j] = t;
+            fixed = true;
+            break;
+          }
+        }
+        if (!fixed) out[i] = pickDifferent(pool, out[i - 1]);
+      }
+    }
+
+    if ($('letterStart').checked && out.length && !isLetter(out[0])) {
+      for (var k = 1; k < out.length; k++) {
+        if (isLetter(out[k])) {
+          var tmp = out[0]; out[0] = out[k]; out[k] = tmp;
+          break;
+        }
+      }
+    }
+    return out.join('');
+  }
+
+  function genUser() {
+    var style = $('uStyle').value;
+    var sep = $('uSep').value;
+    var digits = clampInt($('uDigits').value, 0, 6, 2);
+    var parts = [];
+    if (style === 'an') parts.push(ADJ[randInt(ADJ.length)]);
+    parts.push(NOUN[randInt(NOUN.length)]);
+    var s = parts.join(sep);
+    if (digits > 0) {
+      var d = '';
+      for (var i = 0; i < digits; i++) d += randInt(10);
+      s += sep + d;
+    }
+    return s;
+  }
+
+  function entropyBits(len, size) {
+    if (size < 2) return 0;
+    return len * Math.log(size) / Math.LN2;
+  }
+
+  function currentMode() {
+    return PRESETS[$('preset').value].mode;
+  }
+
+  function generate() {
+    var count = clampInt($('count').value, 1, 200, 5);
+    $('count').value = count;
+    var dedupe = $('dedupe').checked;
+    var mode = currentMode();
+    var arr = [];
+    var seen = Object.create(null);
+    var bits = 0;
+    var sizeText = '';
+
+    if (mode === 'user') {
+      var digits = clampInt($('uDigits').value, 0, 6, 2);
+      $('uDigits').value = digits;
+      var style = $('uStyle').value;
+      var combos = (style === 'an' ? ADJ.length : 1) * NOUN.length;
+      bits = entropyBits(1, combos) + digits * Math.log(10) / Math.LN2;
+      sizeText = '组合 ' + combos + ' × 10^' + digits;
+      var guard = 0;
+      while (arr.length < count && guard < count * 200) {
+        guard++;
+        var name = genUser();
+        if (dedupe && seen[name]) continue;
+        seen[name] = 1;
+        arr.push(name);
+      }
+    } else {
+      var info = buildPool();
+      if (!info.pool.length) {
+        setStatus('字符集为空', 'error');
+        Toast.error('字符集为空', '请至少勾选一个字符类别，或放宽排除字符');
+        return;
+      }
+      var len = clampInt($('len').value, 1, 256, 16);
+      $('len').value = len;
+      bits = entropyBits(len, info.pool.length);
+      sizeText = '字符集 ' + info.pool.length + ' 字符';
+      var tries = 0;
+      while (arr.length < count && tries < count * 100) {
+        tries++;
+        var v = genChars(len, info);
+        if (dedupe && seen[v]) continue;
+        seen[v] = 1;
+        arr.push(v);
+      }
+    }
+
+    $('out').value = arr.join('\n');
+    $('outMeta').textContent = arr.length + ' 条';
+    setStatus('已生成 ' + arr.length + ' 条 · ' + sizeText + ' · 熵 ≈ ' + Math.round(bits) + ' bit', 'ok');
+  }
+
+  var timer = null;
+  function refresh() {
+    var mode = currentMode();
+    $('charCfg').hidden = mode === 'user';
+    $('userCfg').hidden = mode !== 'user';
+    $('lenWrap').style.display = mode === 'user' ? 'none' : '';
+
+    if (mode === 'user') {
+      var digits = clampInt($('uDigits').value, 0, 6, 2);
+      var style = $('uStyle').value;
+      $('poolMeta').textContent = (style === 'an' ? ADJ.length : 1) + ' × ' + NOUN.length + ' 词';
+      $('userPool').textContent = '形容词 ' + ADJ.length + ' 个 · 名词 ' + NOUN.length +
+        ' 个 · 数字后缀 ' + digits + ' 位';
+    } else {
+      var info = buildPool();
+      var poolEl = $('pool');
+      poolEl.textContent = info.pool.length ? info.pool.join('') : '（空）请至少选择一个字符类别';
+      poolEl.className = 'pool' + (info.pool.length ? '' : ' empty');
+      $('poolMeta').textContent = info.pool.length + ' 个字符';
+    }
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(generate, 180);
+  }
+
+  function syncChips() {
+    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (chip) {
+      var box = chip.querySelector('input');
+      chip.className = 'chip' + (box.checked ? ' on' : '');
+    });
+  }
+
+  function applyPreset(name) {
+    var p = PRESETS[name];
+    $('preset').value = name;
+    if (p.mode === 'user') { refresh(); return; }
+    $('len').value = p.len;
+    $('cLower').checked = !!p.sets.lower;
+    $('cUpper').checked = !!p.sets.upper;
+    $('cDigit').checked = !!p.sets.digit;
+    $('cSymbol').checked = !!p.sets.symbol;
+    $('custom').value = p.custom;
+    $('exclude').value = p.exclude;
+    $('perClass').checked = !!p.perClass;
+    $('noRepeat').checked = !!p.noRepeat;
+    $('letterStart').checked = !!p.letterStart;
+    syncChips();
+    refresh();
+  }
+
+  function markCustom() {
+    if (currentMode() !== 'user') $('preset').value = 'custom';
+    syncChips();
+    refresh();
+  }
+
+  $('preset').addEventListener('change', function () { applyPreset($('preset').value); });
+
+  ['cLower', 'cUpper', 'cDigit', 'cSymbol'].forEach(function (id) {
+    $(id).addEventListener('change', markCustom);
+  });
+  ['perClass', 'noRepeat', 'letterStart', 'dedupe'].forEach(function (id) {
+    $(id).addEventListener('change', refresh);
+  });
+  ['custom', 'exclude'].forEach(function (id) {
+    $(id).addEventListener('input', refresh);
+  });
+  ['uStyle', 'uSep', 'uDigits'].forEach(function (id) {
+    $(id).addEventListener('input', refresh);
+    $(id).addEventListener('change', refresh);
+  });
+  ['count', 'len'].forEach(function (id) {
+    $(id).addEventListener('change', refresh);
+  });
+
+  $('exAmbig').addEventListener('click', function () {
+    $('exclude').value = '0O1lI';
+    markCustom();
+  });
+  $('exSymbol').addEventListener('click', function () {
+    $('cSymbol').checked = false;
+    markCustom();
+  });
+  $('exClear').addEventListener('click', function () {
+    $('exclude').value = '';
+    markCustom();
+  });
+
+  $('genBtn').addEventListener('click', generate);
+  $('copyBtn').addEventListener('click', function () {
+    var text = $('out').value;
+    if (!text) { Toast.info('没有可复制的内容'); return; }
+    copyText(text).then(function (ok) {
+      if (ok) Toast.success('已复制 ' + $('out').value.split('\n').length + ' 条');
+      else Toast.error('复制失败', '请手动选择');
+    });
+  });
+  $('clearBtn').addEventListener('click', function () {
+    $('out').value = '';
+    $('outMeta').textContent = '0 条';
+    setStatus('已清空', 'idle');
+  });
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  applyPreset('pwd');
+})();
+</script>
+</body>
+</html>

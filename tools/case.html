@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>命名风格转换 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .input-main {
+    width: 100%; min-height: 56px; padding: 10px 12px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+    font-family: var(--font-mono); font-size: 14px; line-height: 1.6; outline: none; resize: vertical;
+  }
+  .input-main:focus { border-color: var(--accent); }
+
+  .grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 18px; }
+  .cell { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+  .cell .name { width: 132px; color: var(--text-dim); font-size: 12px; flex: none; }
+  .cell .val { flex: 1; font-family: var(--font-mono); font-size: 14px; word-break: break-all; color: var(--text); }
+  .cell .copy { flex: none; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>命名风格转换</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="tool-wrap">
+  <div class="inner">
+    <textarea class="input-main" id="input" spellcheck="false" placeholder="输入任意命名，例如 user_name / userName / UserName / user-name / USER_NAME">user_name</textarea>
+    <div class="grid" id="out"></div>
+  </div>
+</div>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="hint">自动识别空格、下划线、连字符与驼峰边界</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function splitWords(s) {
+    s = s.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+    s = s.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+    return s.split(/[\s_\-\.]+/).filter(Boolean).map(function (p) { return p.toLowerCase(); });
+  }
+
+  function cap(p) { return p ? p.charAt(0).toUpperCase() + p.slice(1) : ''; }
+
+  function build(words) {
+    return {
+      'camelCase': words.length ? words[0] + words.slice(1).map(cap).join('') : '',
+      'PascalCase': words.map(cap).join(''),
+      'snake_case': words.join('_'),
+      'kebab-case': words.join('-'),
+      'CONSTANT_CASE': words.map(function (w) { return w.toUpperCase(); }).join('_'),
+      'Sentence case': words.map(function (w, i) { return i === 0 ? cap(w) : w; }).join(' ')
+    };
+  }
+
+  function convert() {
+    var text = $('input').value;
+    var box = $('out');
+    box.textContent = '';
+    if (!text.trim()) { setStatus('请输入文本', 'idle'); return; }
+    var result = build(splitWords(text));
+    Object.keys(result).forEach(function (name) {
+      var cell = document.createElement('div');
+      cell.className = 'cell';
+      var nameEl = document.createElement('span');
+      nameEl.className = 'name';
+      nameEl.textContent = name;
+      var valEl = document.createElement('span');
+      valEl.className = 'val';
+      valEl.textContent = result[name] || '（空）';
+      var btn = document.createElement('button');
+      btn.className = 'btn copy';
+      btn.textContent = '复制';
+      btn.addEventListener('click', function () {
+        copyText(valEl.textContent).then(function (ok) {
+          if (ok) Toast.success('已复制'); else Toast.error('复制失败', '请手动选择');
+        });
+      });
+      cell.appendChild(nameEl);
+      cell.appendChild(valEl);
+      cell.appendChild(btn);
+      box.appendChild(cell);
+    });
+    setStatus('转换完成', 'ok');
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  $('input').addEventListener('input', convert);
+  convert();
+})();
+</script>
+</body>
+</html>

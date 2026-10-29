@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>二维码生成 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<script src="../assets/qrcode.js"></script>
+<style>
+  .toolbar input[type="number"] {
+    height: 32px; padding: 0 8px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 13px; outline: none;
+  }
+  .toolbar input[type="number"]:focus { border-color: var(--accent); }
+
+  .toolbar input[type="color"] {
+    width: 34px; height: 30px; padding: 2px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--surface); cursor: pointer;
+  }
+  .toolbar input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  .toolbar input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+
+  .preview {
+    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+    padding: 24px; overflow: auto;
+  }
+  .preview canvas {
+    max-width: 100%; max-height: 100%; border-radius: 4px;
+    image-rendering: pixelated; box-shadow: 0 0 0 1px var(--border);
+  }
+  .preview.transparent {
+    background: repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface) 0% 50%) 50% / 14px 14px;
+  }
+  .empty-tip { color: var(--text-faint); font-size: 13px; text-align: center; line-height: 1.9; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>二维码生成</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <label>纠错
+    <select id="ecl">
+      <option value="L">L 7%</option>
+      <option value="M" selected>M 15%</option>
+      <option value="Q">Q 25%</option>
+      <option value="H">H 30%</option>
+    </select>
+  </label>
+  <label>尺寸
+    <input type="number" id="size" value="320" min="64" max="1024" step="8" style="width: 72px">
+  </label>
+  <label>边距
+    <input type="number" id="margin" value="4" min="0" max="12" style="width: 60px">
+  </label>
+  <label>前景
+    <input type="color" id="fg" value="#000000">
+  </label>
+  <label>背景
+    <input type="color" id="bg" value="#ffffff">
+  </label>
+  <label><input type="checkbox" id="transparent"> 透明背景</label>
+  <div class="spacer"></div>
+  <button class="btn" id="downBtn" type="button">下载 PNG</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+</div>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head">文本内容 <span class="meta" id="inMeta">0 字符</span></div>
+    <textarea id="input" spellcheck="false" placeholder="输入文本或链接，二维码会实时生成…&#10;支持中文与多行，最多约 2953 字节">https://example.com</textarea>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head">预览 <span class="meta" id="outMeta">—</span></div>
+    <div class="preview" id="preview">
+      <canvas id="canvas"></canvas>
+      <div class="empty-tip" id="emptyTip" hidden>输入内容后自动生成二维码</div>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="hint">纯前端编码 · 版本 1-40 · 纠错 L/M/Q/H</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var canvas = $('canvas');
+  var ctx = canvas.getContext('2d');
+  var current = null;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function clampInt(v, min, max, dft) {
+    var n = parseInt(v, 10);
+    if (!isFinite(n)) n = dft;
+    return n < min ? min : n > max ? max : n;
+  }
+
+  function draw(qr) {
+    var margin = clampInt($('margin').value, 0, 12, 4);
+    var px = clampInt($('size').value, 64, 1024, 320);
+    var transparent = $('transparent').checked;
+    var fg = $('fg').value;
+    var bg = $('bg').value;
+
+    var total = qr.size + margin * 2;
+    var scale = Math.max(1, Math.floor(px / total));
+    var real = total * scale;
+    canvas.width = real;
+    canvas.height = real;
+
+    ctx.clearRect(0, 0, real, real);
+    if (!transparent) {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, real, real);
+    }
+    ctx.fillStyle = fg;
+    for (var y = 0; y < qr.size; y++) {
+      for (var x = 0; x < qr.size; x++) {
+        if (qr.modules[y * qr.size + x]) {
+          ctx.fillRect((margin + x) * scale, (margin + y) * scale, scale, scale);
+        }
+      }
+    }
+
+    $('preview').className = 'preview' + (transparent ? ' transparent' : '');
+    $('emptyTip').hidden = true;
+    canvas.hidden = false;
+    $('outMeta').textContent = qr.version + ' 版 · ' + qr.size + '×' + qr.size + ' · ' + qr.mask + ' 号掩码';
+    setStatus('已生成 · ' + qr.bytes + ' 字节 · 版本 ' + qr.version + ' · 纠错 ' + qr.ecl, 'ok');
+  }
+
+  function fail(msg) {
+    current = null;
+    canvas.hidden = true;
+    $('emptyTip').hidden = false;
+    $('emptyTip').textContent = msg;
+    $('outMeta').textContent = '—';
+    setStatus(msg, 'error');
+  }
+
+  function generate() {
+    var text = $('input').value;
+    var bytes = window.QRCode.utf8Bytes(text).length;
+    $('inMeta').textContent = text.length + ' 字符' + (bytes !== text.length ? ' · ' + bytes + ' 字节' : '');
+    if (!text) {
+      current = null;
+      canvas.hidden = true;
+      $('preview').className = 'preview';
+      $('emptyTip').hidden = false;
+      $('emptyTip').textContent = '输入内容后自动生成二维码';
+      $('outMeta').textContent = '—';
+      setStatus('等待输入', 'idle');
+      return;
+    }
+    try {
+      var qr = window.QRCode.encode(text, $('ecl').value);
+      current = qr;
+      draw(qr);
+    } catch (e) {
+      fail(String(e.message || e));
+      Toast.error('生成失败', String(e.message || e));
+    }
+  }
+
+  var timer = null;
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(generate, 120);
+  }
+
+  $('input').addEventListener('input', schedule);
+  ['ecl', 'size', 'margin', 'fg', 'bg', 'transparent'].forEach(function (id) {
+    $(id).addEventListener('change', generate);
+    $(id).addEventListener('input', function () { if (id === 'fg' || id === 'bg') generate(); });
+  });
+
+  $('downBtn').addEventListener('click', function () {
+    if (!current) { Toast.info('还没有可下载的二维码'); return; }
+    try {
+      var url = canvas.toDataURL('image/png');
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'qrcode-' + current.size + 'x' + current.size + '-v' + current.version + '.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      Toast.success('已下载 PNG', canvas.width + '×' + canvas.height + ' 像素');
+    } catch (e) {
+      Toast.error('下载失败', String(e.message || e));
+    }
+  });
+
+  $('clearBtn').addEventListener('click', function () {
+    $('input').value = '';
+    generate();
+    $('input').focus();
+  });
+
+  generate();
+})();
+</script>
+</body>
+</html>

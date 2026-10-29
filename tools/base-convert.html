@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>进制转换 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 18px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field.grow { flex: 1; }
+  .field label { color: var(--text-dim); font-size: 12px; }
+
+  .input-main {
+    width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+    font-family: var(--font-mono); font-size: 15px; outline: none;
+  }
+  .input-main:focus { border-color: var(--accent); }
+
+  .grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .cell {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+  }
+  .cell .name { width: 96px; color: var(--text-dim); font-size: 12px; flex: none; }
+  .cell .val { flex: 1; font-family: var(--font-mono); font-size: 14px; word-break: break-all; color: var(--text); }
+  .cell .copy { flex: none; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>进制转换</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="tool-wrap">
+  <div class="inner">
+    <div class="row">
+      <div class="field grow">
+        <label>数值</label>
+        <input class="input-main" id="value" value="255" spellcheck="false" placeholder="输入要转换的整数，支持大整数">
+      </div>
+      <div class="field">
+        <label>当前进制</label>
+        <select id="from">
+          <option value="2">2 进制</option>
+          <option value="8">8 进制</option>
+          <option value="10" selected>10 进制</option>
+          <option value="16">16 进制</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid" id="out"></div>
+  </div>
+</div>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="hint">支持 2~16 进制，使用 BigInt 可处理超大整数</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var DIGITS = '0123456789abcdef';
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function parseBig(str, base) {
+    str = str.trim().toLowerCase();
+    var neg = false;
+    if (str.charAt(0) === '-') { neg = true; str = str.slice(1); }
+    else if (str.charAt(0) === '+') { str = str.slice(1); }
+    if (str === '') return null;
+    var n = 0n;
+    var b = BigInt(base);
+    for (var i = 0; i < str.length; i++) {
+      var d = DIGITS.indexOf(str.charAt(i));
+      if (d < 0 || d >= base) return null;
+      n = n * b + BigInt(d);
+    }
+    return neg ? -n : n;
+  }
+
+  function formatBig(n, base) {
+    if (n === 0n) return '0';
+    var neg = n < 0n; n = neg ? -n : n;
+    var b = BigInt(base);
+    var s = '';
+    while (n > 0n) { s = DIGITS[Number(n % b)] + s; n = n / b; }
+    return neg ? '-' + s : s;
+  }
+
+  function convert() {
+    var raw = $('value').value.trim();
+    var base = parseInt($('from').value, 10);
+    var box = $('out');
+    box.textContent = '';
+    if (raw === '') { setStatus('请输入数值', 'idle'); return; }
+    var n = parseBig(raw, base);
+    if (n === null) {
+      setStatus('输入与进制不匹配', 'error');
+      Toast.error('输入非法', '包含当前进制外的字符');
+      return;
+    }
+    var targets = [
+      { name: '2 进制', base: 2 },
+      { name: '8 进制', base: 8 },
+      { name: '10 进制', base: 10 },
+      { name: '16 进制', base: 16 }
+    ];
+    targets.forEach(function (t) {
+      var cell = document.createElement('div');
+      cell.className = 'cell';
+      var nameEl = document.createElement('span');
+      nameEl.className = 'name';
+      nameEl.textContent = t.name;
+      var valEl = document.createElement('span');
+      valEl.className = 'val';
+      var text = formatBig(n, t.base);
+      valEl.textContent = t.base === 16 ? text.toUpperCase() : text;
+      var btn = document.createElement('button');
+      btn.className = 'btn copy';
+      btn.textContent = '复制';
+      btn.addEventListener('click', function () {
+        copyText(valEl.textContent).then(function (ok) {
+          if (ok) Toast.success('已复制'); else Toast.error('复制失败', '请手动选择');
+        });
+      });
+      cell.appendChild(nameEl);
+      cell.appendChild(valEl);
+      cell.appendChild(btn);
+      box.appendChild(cell);
+    });
+    setStatus('转换完成', 'ok');
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  $('value').addEventListener('input', convert);
+  $('from').addEventListener('change', convert);
+  convert();
+})();
+</script>
+</body>
+</html>

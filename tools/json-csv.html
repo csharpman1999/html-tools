@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JSON ↔ CSV · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); flex: 1; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .pane-head {
+    display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 14px;
+    border-bottom: 1px solid var(--border); background: var(--bg-soft); color: var(--text-dim); font-size: 12px; flex: none;
+  }
+  .pane-head .meta { margin-left: auto; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+  textarea { flex: 1; min-height: 0; margin: 0; padding: 14px 16px; border: 0; outline: none; background: transparent; color: var(--text); font-family: var(--font-mono); font-size: 13px; line-height: 1.65; resize: none; white-space: pre; overflow: auto; }
+  textarea::placeholder { color: var(--text-faint); }
+  pre { flex: 1; min-height: 0; margin: 0; padding: 14px 16px; overflow: auto; white-space: pre; background: transparent; color: var(--text); font-family: var(--font-mono); font-size: 13px; line-height: 1.65; }
+  pre:empty::before { content: attr(data-placeholder); color: var(--text-faint); }
+
+  .statusbar { gap: 14px; }
+  .status[data-kind="ok"] { color: var(--success); }
+  .status[data-kind="error"] { color: var(--danger); }
+
+  @media (max-width: 860px) {
+    body { height: auto; overflow: auto; }
+    .panes { grid-template-columns: 1fr; grid-template-rows: 280px 280px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>JSON ↔ CSV</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <button class="btn primary" id="toCsv" type="button">JSON → CSV</button>
+  <button class="btn" id="toJson" type="button">CSV → JSON</button>
+  <div class="spacer"></div>
+  <button class="btn" id="copyBtn" type="button">复制输出</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+</div>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>输入</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <textarea id="left" spellcheck="false" placeholder='[{"id":1,"name":"张三"},{"id":2,"name":"李四"}]'></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>输出</span><span class="meta" id="rightMeta"></span></div>
+    <pre id="right" data-placeholder="转换结果会显示在这里"></pre>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="hint">JSON 数组对象 ↔ 带表头的 CSV；嵌套值会以 JSON 嵌入单元格</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var leftEl = $('left');
+  var rightEl = $('right');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function csvCell(v) {
+    if (v === null || v === undefined) return '';
+    var s = (typeof v === 'object') ? JSON.stringify(v) : String(v);
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function jsonToCsv(json) {
+    var rows = Array.isArray(json) ? json : [json];
+    if (!rows.length) return '';
+    var headers = [];
+    rows.forEach(function (r) {
+      if (r && typeof r === 'object' && !Array.isArray(r)) {
+        Object.keys(r).forEach(function (k) { if (headers.indexOf(k) < 0) headers.push(k); });
+      }
+    });
+    if (!headers.length) return rows.map(csvCell).join('\n');
+    var lines = [headers.map(csvCell).join(',')];
+    rows.forEach(function (r) {
+      if (r && typeof r === 'object' && !Array.isArray(r)) {
+        lines.push(headers.map(function (k) { return csvCell(r[k]); }).join(','));
+      } else {
+        lines.push(csvCell(r));
+      }
+    });
+    return lines.join('\n');
+  }
+
+  function parseCsv(text) {
+    var rows = [], row = [], field = '', inQ = false, i = 0;
+    while (i < text.length) {
+      var c = text.charAt(i);
+      if (inQ) {
+        if (c === '"') {
+          if (text.charAt(i + 1) === '"') { field += '"'; i += 2; continue; }
+          inQ = false; i++; continue;
+        }
+        field += c; i++; continue;
+      }
+      if (c === '"') { inQ = true; i++; continue; }
+      if (c === ',') { row.push(field); field = ''; i++; continue; }
+      if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+      if (c === '\r') { i++; continue; }
+      field += c; i++;
+    }
+    row.push(field); rows.push(row);
+    while (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '') rows.pop();
+    return rows;
+  }
+
+  function coerce(v) {
+    if (v === '') return '';
+    if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
+    if (v === 'true') return true;
+    if (v === 'false') return false;
+    if (v.charAt(0) === '{' || v.charAt(0) === '[') {
+      try { return JSON.parse(v); } catch (e) { /* 保留字符串 */ }
+    }
+    return v;
+  }
+
+  function csvToJson(text) {
+    var rows = parseCsv(text);
+    if (rows.length < 2) return [];
+    var headers = rows[0];
+    return rows.slice(1).map(function (r) {
+      var obj = {};
+      headers.forEach(function (h, idx) { obj[h] = coerce(r[idx] === undefined ? '' : r[idx]); });
+      return obj;
+    });
+  }
+
+  function toCsv() {
+    var text = leftEl.value.trim();
+    if (!text) { setStatus('输入为空', 'idle'); Toast.info('输入为空'); return; }
+    try {
+      var json = JSON.parse(text);
+      var csv = jsonToCsv(json);
+      rightEl.textContent = csv;
+      $('rightMeta').textContent = csv.length.toLocaleString('en-US') + ' 字符';
+      setStatus('已转换为 CSV', 'ok');
+      Toast.success('已转换为 CSV');
+    } catch (e) {
+      setStatus('JSON 解析失败', 'error');
+      Toast.error('JSON 解析失败', e.message);
+    }
+  }
+
+  function toJson() {
+    var text = leftEl.value.trim();
+    if (!text) { setStatus('输入为空', 'idle'); Toast.info('输入为空'); return; }
+    try {
+      var rows = parseCsv(text);
+      if (rows.length < 1) { setStatus('CSV 为空', 'idle'); return; }
+      var json = csvToJson(text);
+      var out = JSON.stringify(json, null, 2);
+      rightEl.textContent = out;
+      $('rightMeta').textContent = out.length.toLocaleString('en-US') + ' 字符';
+      setStatus('已转换 ' + json.length + ' 行 JSON', 'ok');
+      Toast.success('已转换为 JSON', json.length + ' 行');
+    } catch (e) {
+      setStatus('转换失败', 'error');
+      Toast.error('转换失败', e.message);
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  leftEl.addEventListener('input', function () {
+    $('leftMeta').textContent = leftEl.value.length.toLocaleString('en-US') + ' 字符';
+  });
+  $('toCsv').addEventListener('click', toCsv);
+  $('toJson').addEventListener('click', toJson);
+  $('copyBtn').addEventListener('click', function () {
+    if (!rightEl.textContent) { Toast.info('没有可复制的内容'); return; }
+    copyText(rightEl.textContent).then(function (ok) { if (ok) Toast.success('已复制'); else Toast.error('复制失败', '请手动选择'); });
+  });
+  $('clearBtn').addEventListener('click', function () {
+    leftEl.value = ''; rightEl.textContent = '';
+    $('leftMeta').textContent = '0 字符'; $('rightMeta').textContent = '';
+    setStatus('已清空', 'idle');
+  });
+
+  $('leftMeta').textContent = '0 字符';
+})();
+</script>
+</body>
+</html>
