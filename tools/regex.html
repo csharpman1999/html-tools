@@ -10,13 +10,14 @@
 <style>
   body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
-  .topbar .bar {
-    display: flex; align-items: center; gap: 8px; flex: 1; margin-left: 14px;
-  }
-  .topbar .bar .slash { color: var(--accent); font-family: var(--font-mono); font-size: 15px; }
-  .topbar .bar input.pat { flex: 1; height: 30px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 13px; outline: none; }
-  .topbar .bar input.pat:focus { border-color: var(--accent); }
-  .topbar .bar input.flags { width: 84px; }
+  .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
+
+  .cfg-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg-soft); flex: none; }
+  .cfg-bar .slash { color: var(--accent); font-family: var(--font-mono); font-size: 15px; }
+  .cfg-bar input.pat { width: 460px; max-width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 13px; outline: none; }
+  .cfg-bar input.pat:focus { border-color: var(--accent); }
+  .cfg-bar input.flags { width: 84px; height: 30px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 13px; outline: none; }
+  .cfg-bar input.flags:focus { border-color: var(--accent); }
 
   .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); flex: 1; min-height: 0; }
   .pane { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
@@ -50,14 +51,17 @@
 <body>
 <header class="topbar">
   <a class="back" href="../index.html">← 工具箱</a>
-  <div class="bar">
-    <span class="slash">/</span>
-    <input class="pat" id="pat" value="(\w+)@(\w+)" spellcheck="false" placeholder="正则表达式，例如 (\w+)@(\w+)">
-    <span class="slash">/</span>
-    <input class="flags" id="flags" value="g" spellcheck="false" placeholder="flags">
-  </div>
+  <h1>正则测试</h1>
+  <div class="spacer"></div>
   <button class="btn ghost" id="themeBtn" type="button">浅色</button>
 </header>
+
+<div class="cfg-bar">
+  <span class="slash">/</span>
+  <input class="pat" id="pat" value="(\w+)@(\w+)" spellcheck="false" placeholder="正则表达式，例如 (\w+)@(\w+)">
+  <span class="slash">/</span>
+  <input class="flags" id="flags" value="g" spellcheck="false" placeholder="flags">
+</div>
 
 <main class="panes">
   <section class="pane">

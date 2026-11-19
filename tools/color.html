@@ -18,6 +18,24 @@
   }
   .input-main:focus { border-color: var(--accent); }
 
+  .input-row { display: flex; gap: 10px; align-items: center; }
+  .picker {
+    width: 46px; height: 40px; padding: 3px; flex: none; cursor: pointer;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+  .picker::-webkit-color-swatch-wrapper { padding: 0; }
+  .picker::-webkit-color-swatch { border: 0; border-radius: 4px; }
+
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; }
+  .swatch {
+    width: 26px; height: 26px; padding: 0; cursor: pointer;
+    border: 2px solid var(--surface); border-radius: 6px;
+    box-shadow: 0 0 0 1px var(--border-strong);
+    transition: transform .12s ease;
+  }
+  .swatch:hover { transform: scale(1.15); }
+
   .preview {
     height: 88px; border-radius: var(--radius); border: 1px solid var(--border);
     margin-bottom: 16px; display: flex; align-items: center; justify-content: center;
@@ -43,8 +61,12 @@
   <div class="inner">
     <div class="field">
       <label>输入（HEX / rgb() / hsl()）</label>
-      <input class="input-main" id="input" value="#4c8dff" spellcheck="false" placeholder="例如 #4c8dff、rgb(76,141,255)、hsl(214,100%,65%)">
+      <div style="display:flex; gap:10px; align-items:center">
+        <input type="color" class="picker" id="picker" value="#4c8dff" title="打开颜色选择器">
+        <input class="input-main" id="input" value="#4c8dff" spellcheck="false" placeholder="例如 #4c8dff、rgb(76,141,255)、hsl(214,100%,65%)" style="flex:1">
+      </div>
     </div>
+    <div class="swatches" id="swatches"></div>
     <div class="preview" id="preview">预览</div>
     <div class="grid" id="out"></div>
   </div>
@@ -137,6 +159,7 @@
     box.textContent = '';
     if (!rgb) { setStatus('无法识别的颜色格式', 'error'); Toast.error('格式错误', '请输入 HEX / rgb() / hsl()'); return; }
     var hex = '#' + toHex2(rgb.r) + toHex2(rgb.g) + toHex2(rgb.b);
+    if ($('picker').value.toLowerCase() !== hex.toLowerCase()) $('picker').value = hex;
     var hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
     var rows = [
       { name: 'HEX', text: hex.toUpperCase() },
@@ -195,7 +218,33 @@
     return ok;
   }
 
+  var PALETTE = [
+    '#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#cccccc', '#e0e0e0', '#ffffff',
+    '#4c8dff', '#1a73e8', '#00b8d4', '#00bfa5', '#00c853', '#64dd17', '#aeea00', '#ffd600',
+    '#ffab00', '#ff6d00', '#ff3d00', '#dd2c00', '#e91e63', '#9c27b0', '#673ab7', '#3f51b5'
+  ];
+  function buildSwatches() {
+    var wrap = $('swatches');
+    PALETTE.forEach(function (hex) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch';
+      b.style.background = hex;
+      b.title = hex;
+      b.addEventListener('click', function () {
+        $('input').value = hex;
+        convert();
+      });
+      wrap.appendChild(b);
+    });
+  }
+
   $('input').addEventListener('input', convert);
+  $('picker').addEventListener('input', function () {
+    $('input').value = $('picker').value;
+    convert();
+  });
+  buildSwatches();
   convert();
 })();
 </script>

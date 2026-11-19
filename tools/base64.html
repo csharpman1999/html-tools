@@ -10,7 +10,9 @@
 <style>
   body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
-  .toolbar .file-label {
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .cfg-bar .file-label {
     display: inline-flex;
     align-items: center;
     height: 32px;
@@ -21,8 +23,10 @@
     font-size: 13px;
     cursor: pointer;
   }
-  .toolbar .file-label:hover { color: var(--text); border-color: var(--accent); }
-  .toolbar input[type="file"] { display: none; }
+  .cfg-bar .file-label:hover { color: var(--text); border-color: var(--accent); }
+  .cfg-bar input[type="file"] { display: none; }
+
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
 
   .panes {
     display: grid;
@@ -85,28 +89,25 @@
   <button class="btn ghost" id="themeBtn" type="button">浅色</button>
 </header>
 
-<div class="toolbar">
-  <button class="btn primary" id="encodeBtn" type="button">编码 →</button>
-  <button class="btn" id="decodeBtn" type="button">← 解码</button>
-  <span class="divider"></span>
-  <label class="file-label">加载文件
-    <input type="file" id="fileInput">
-  </label>
-  <button class="btn" id="downloadBtn" type="button">下载文件</button>
-  <div class="spacer"></div>
-  <button class="btn" id="copyLeft" type="button">复制左</button>
-  <button class="btn" id="copyRight" type="button">复制右</button>
-  <button class="btn danger" id="clearBtn" type="button">清空</button>
-</div>
-
 <main class="panes">
   <section class="pane">
     <div class="pane-head"><span>原始文本</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <div class="cfg-bar">
+      <label class="file-label">加载文件
+        <input type="file" id="fileInput">
+      </label>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
     <textarea id="left" spellcheck="false" placeholder="输入文本，或点击「加载文件」转 Base64…"></textarea>
   </section>
   <section class="pane">
     <div class="pane-head"><span>Base64</span><span class="meta" id="rightMeta">0 字符</span></div>
-    <textarea id="right" spellcheck="false" placeholder="粘贴 Base64 后点击「解码」…"></textarea>
+    <textarea id="right" spellcheck="false" placeholder="粘贴 Base64 后自动解码…"></textarea>
+    <div class="result-bar">
+      <button class="btn" id="downloadBtn" type="button">下载文件</button>
+      <button class="btn" id="copyLeft" type="button">复制左</button>
+      <button class="btn" id="copyRight" type="button">复制右</button>
+    </div>
   </section>
 </main>
 
@@ -254,15 +255,18 @@
     $('rightMeta').textContent = rightEl.value.length.toLocaleString('en-US') + ' 字符';
   }
 
+  var encodeTimer = null;
+  var decodeTimer = null;
   leftEl.addEventListener('input', function () {
     $('leftMeta').textContent = leftEl.value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(encodeTimer);
+    if (leftEl.value) encodeTimer = setTimeout(encode, 150);
   });
   rightEl.addEventListener('input', function () {
     $('rightMeta').textContent = rightEl.value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(decodeTimer);
+    if (rightEl.value.trim()) decodeTimer = setTimeout(decode, 150);
   });
-
-  $('encodeBtn').addEventListener('click', encode);
-  $('decodeBtn').addEventListener('click', decode);
   $('fileInput').addEventListener('change', function (e) {
     var f = e.target.files && e.target.files[0];
     if (f) loadFile(f);

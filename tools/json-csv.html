@@ -23,6 +23,10 @@
   pre { flex: 1; min-height: 0; margin: 0; padding: 14px 16px; overflow: auto; white-space: pre; background: transparent; color: var(--text); font-family: var(--font-mono); font-size: 13px; line-height: 1.65; }
   pre:empty::before { content: attr(data-placeholder); color: var(--text-faint); }
 
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+
   .statusbar { gap: 14px; }
   .status[data-kind="ok"] { color: var(--success); }
   .status[data-kind="error"] { color: var(--danger); }
@@ -41,22 +45,22 @@
   <button class="btn ghost" id="themeBtn" type="button">浅色</button>
 </header>
 
-<div class="toolbar">
-  <button class="btn primary" id="toCsv" type="button">JSON → CSV</button>
-  <button class="btn" id="toJson" type="button">CSV → JSON</button>
-  <div class="spacer"></div>
-  <button class="btn" id="copyBtn" type="button">复制输出</button>
-  <button class="btn danger" id="clearBtn" type="button">清空</button>
-</div>
-
 <main class="panes">
   <section class="pane">
     <div class="pane-head"><span>输入</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <div class="cfg-bar">
+      <button class="btn primary" id="toCsv" type="button">JSON → CSV</button>
+      <button class="btn" id="toJson" type="button">CSV → JSON</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
     <textarea id="left" spellcheck="false" placeholder='[{"id":1,"name":"张三"},{"id":2,"name":"李四"}]'></textarea>
   </section>
   <section class="pane">
     <div class="pane-head"><span>输出</span><span class="meta" id="rightMeta"></span></div>
     <pre id="right" data-placeholder="转换结果会显示在这里"></pre>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制输出</button>
+    </div>
   </section>
 </main>
 
@@ -150,19 +154,19 @@
     });
   }
 
-  function toCsv() {
+  function toCsv(silent) {
     var text = leftEl.value.trim();
-    if (!text) { setStatus('输入为空', 'idle'); Toast.info('输入为空'); return; }
+    if (!text) { setStatus('输入为空', 'idle'); if (!silent) Toast.info('输入为空'); return; }
     try {
       var json = JSON.parse(text);
       var csv = jsonToCsv(json);
       rightEl.textContent = csv;
       $('rightMeta').textContent = csv.length.toLocaleString('en-US') + ' 字符';
       setStatus('已转换为 CSV', 'ok');
-      Toast.success('已转换为 CSV');
+      if (!silent) Toast.success('已转换为 CSV');
     } catch (e) {
       setStatus('JSON 解析失败', 'error');
-      Toast.error('JSON 解析失败', e.message);
+      if (!silent) Toast.error('JSON 解析失败', e.message);
     }
   }
 
@@ -208,11 +212,15 @@
     return ok;
   }
 
+  var autoTimer = null;
   leftEl.addEventListener('input', function () {
     $('leftMeta').textContent = leftEl.value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(autoTimer);
+    if (leftEl.value) autoTimer = setTimeout(function () { toCsv(true); }, 150);
+    else { rightEl.textContent = ''; $('rightMeta').textContent = ''; setStatus('就绪', 'idle'); }
   });
-  $('toCsv').addEventListener('click', toCsv);
-  $('toJson').addEventListener('click', toJson);
+  $('toCsv').addEventListener('click', function () { clearTimeout(autoTimer); toCsv(); });
+  $('toJson').addEventListener('click', function () { clearTimeout(autoTimer); toJson(); });
   $('copyBtn').addEventListener('click', function () {
     if (!rightEl.textContent) { Toast.info('没有可复制的内容'); return; }
     copyText(rightEl.textContent).then(function (ok) { if (ok) Toast.success('已复制'); else Toast.error('复制失败', '请手动选择'); });

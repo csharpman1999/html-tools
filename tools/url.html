@@ -53,6 +53,10 @@
   }
   textarea::placeholder { color: var(--text-faint); }
 
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+
   .statusbar { gap: 14px; }
   .status[data-kind="ok"] { color: var(--success); }
   .status[data-kind="error"] { color: var(--danger); }
@@ -71,25 +75,25 @@
   <button class="btn ghost" id="themeBtn" type="button">浅色</button>
 </header>
 
-<div class="toolbar">
-  <button class="btn primary" id="encBtn" type="button" title="encodeURIComponent">编码</button>
-  <button class="btn" id="decBtn" type="button" title="decodeURIComponent">解码</button>
-  <button class="btn" id="encUriBtn" type="button" title="encodeURI">编码URI</button>
-  <button class="btn" id="parseBtn" type="button">解析参数</button>
-  <div class="spacer"></div>
-  <button class="btn" id="copyLeft" type="button">复制左</button>
-  <button class="btn" id="copyRight" type="button">复制右</button>
-  <button class="btn danger" id="clearBtn" type="button">清空</button>
-</div>
-
 <main class="panes">
   <section class="pane">
     <div class="pane-head"><span>输入</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <div class="cfg-bar">
+      <button class="btn primary" id="encBtn" type="button" title="encodeURIComponent">编码</button>
+      <button class="btn" id="decBtn" type="button" title="decodeURIComponent">解码</button>
+      <button class="btn" id="encUriBtn" type="button" title="encodeURI">编码URI</button>
+      <button class="btn" id="parseBtn" type="button">解析参数</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
     <textarea id="left" spellcheck="false" placeholder="粘贴 URL 或查询字符串…"></textarea>
   </section>
   <section class="pane">
     <div class="pane-head"><span>输出</span><span class="meta" id="rightMeta">0 字符</span></div>
     <textarea id="right" spellcheck="false" placeholder="结果会显示在这里…"></textarea>
+    <div class="result-bar">
+      <button class="btn" id="copyLeft" type="button">复制左</button>
+      <button class="btn" id="copyRight" type="button">复制右</button>
+    </div>
   </section>
 </main>
 
@@ -186,23 +190,33 @@
     });
   }
 
+  var autoTimer = null;
   leftEl.addEventListener('input', function () {
     $('leftMeta').textContent = leftEl.value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(autoTimer);
+    if (leftEl.value) autoTimer = setTimeout(function () { run(encodeURIComponent, '编码完成', '编码失败'); }, 150);
+    else { rightEl.value = ''; $('rightMeta').textContent = '0 字符'; setStatus('就绪', 'idle'); }
   });
   rightEl.addEventListener('input', function () {
     $('rightMeta').textContent = rightEl.value.length.toLocaleString('en-US') + ' 字符';
   });
 
   $('encBtn').addEventListener('click', function () {
+    clearTimeout(autoTimer);
     run(encodeURIComponent, '编码完成', '编码失败');
   });
   $('decBtn').addEventListener('click', function () {
+    clearTimeout(autoTimer);
     run(decodeURIComponent, '解码完成', '解码失败：含非法转义');
   });
   $('encUriBtn').addEventListener('click', function () {
+    clearTimeout(autoTimer);
     run(encodeURI, '编码完成', '编码失败');
   });
-  $('parseBtn').addEventListener('click', parseParams);
+  $('parseBtn').addEventListener('click', function () {
+    clearTimeout(autoTimer);
+    parseParams();
+  });
   $('copyLeft').addEventListener('click', function () { copyEl(leftEl, '输入'); });
   $('copyRight').addEventListener('click', function () { copyEl(rightEl, '输出'); });
   $('clearBtn').addEventListener('click', function () {

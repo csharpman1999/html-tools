@@ -17,6 +17,8 @@
 
   textarea { flex: 1; min-height: 0; margin: 0; padding: 12px 14px; border: 0; outline: none; background: transparent; color: var(--text); font-family: var(--font-mono); font-size: 13px; line-height: 1.6; resize: none; white-space: pre; overflow: auto; }
 
+  .result-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg-soft); flex: none; }
+  .result-bar .meta { color: var(--text-faint); font-size: 12px; }
   .diff { flex: 1; min-height: 0; overflow: auto; background: var(--bg); padding: 8px 0; }
   .line { display: flex; gap: 10px; padding: 1px 14px; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
   .line .mark { width: 14px; flex: none; color: var(--text-faint); user-select: none; }
@@ -45,14 +47,6 @@
   <button class="btn ghost" id="themeBtn" type="button">浅色</button>
 </header>
 
-<div class="toolbar">
-  <button class="btn primary" id="diffBtn" type="button">对比</button>
-  <button class="btn" id="copyBtn" type="button">复制差异</button>
-  <button class="btn danger" id="clearBtn" type="button">清空</button>
-  <div class="spacer"></div>
-  <span class="meta" style="color:var(--text-faint);font-size:12px">行级 LCS 对比</span>
-</div>
-
 <div class="inputs">
   <section class="pane">
     <div class="pane-head"><span>原文本 (A)</span><span class="meta" id="aMeta">0 行</span></div>
@@ -64,6 +58,12 @@
   </section>
 </div>
 
+<div class="result-bar">
+  <span class="meta">行级 LCS 对比</span>
+  <div class="spacer"></div>
+  <button class="btn" id="copyBtn" type="button">复制差异</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+</div>
 <div class="diff" id="diff"></div>
 
 <footer class="statusbar">
@@ -193,9 +193,14 @@
     $('bMeta').textContent = ($('b').value === '' ? 0 : $('b').value.split('\n').length) + ' 行';
   }
 
-  $('a').addEventListener('input', updateMeta);
-  $('b').addEventListener('input', updateMeta);
-  $('diffBtn').addEventListener('click', run);
+  var diffTimer = null;
+  function scheduleRun() {
+    updateMeta();
+    clearTimeout(diffTimer);
+    diffTimer = setTimeout(run, 120);
+  }
+  $('a').addEventListener('input', scheduleRun);
+  $('b').addEventListener('input', scheduleRun);
   $('copyBtn').addEventListener('click', copyDiff);
   $('clearBtn').addEventListener('click', function () {
     $('a').value = ''; $('b').value = '';

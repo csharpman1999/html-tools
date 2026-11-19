@@ -9,6 +9,9 @@
 <script src="../assets/toast.js"></script>
 <style>
   body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
 
   .input-wrap {
     padding: 12px 16px;
@@ -82,14 +85,6 @@
   <button class="btn ghost" id="themeBtn" type="button">浅色</button>
 </header>
 
-<div class="toolbar">
-  <button class="btn primary" id="parseBtn" type="button">解析</button>
-  <button class="btn" id="copyBtn" type="button">复制全部</button>
-  <button class="btn danger" id="clearBtn" type="button">清空</button>
-  <div class="spacer"></div>
-  <span class="meta" style="color:var(--text-faint);font-size:12px">仅本地解码，不校验签名</span>
-</div>
-
 <div class="input-wrap">
   <textarea id="input" spellcheck="false" placeholder="粘贴 JWT（header.payload.signature）…"></textarea>
 </div>
@@ -106,6 +101,12 @@
 </main>
 
 <div class="meta-row" id="meta"></div>
+
+<div class="result-bar">
+  <div class="spacer"></div>
+  <button class="btn" id="copyBtn" type="button">复制全部</button>
+  <button class="btn danger" id="clearBtn" type="button">清空</button>
+</div>
 
 <footer class="statusbar">
   <span class="status" id="status" data-kind="idle">就绪</span>
@@ -221,7 +222,11 @@
     return ok;
   }
 
-  $('parseBtn').addEventListener('click', parse);
+  var parseTimer = null;
+  $('input').addEventListener('input', function () {
+    clearTimeout(parseTimer);
+    parseTimer = setTimeout(parse, 150);
+  });
   $('copyBtn').addEventListener('click', function () {
     var text = 'Header:\n' + $('headerOut').textContent + '\n\nPayload:\n' + $('payloadOut').textContent;
     if (!$('headerOut').textContent) { Toast.info('没有可复制的内容'); return; }

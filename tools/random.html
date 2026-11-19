@@ -8,12 +8,16 @@
 <script src="../assets/theme.js"></script>
 <script src="../assets/toast.js"></script>
 <style>
-  .toolbar input[type="number"] {
+  .cfg-bar, .result-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 14px; background: var(--bg-soft); flex: none; }
+  .cfg-bar { border-bottom: 1px solid var(--border); }
+  .result-bar { border-top: 1px solid var(--border); }
+  .cfg-bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px; }
+  .cfg-bar input[type="number"] {
     height: 32px; padding: 0 8px; border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
     font-family: inherit; font-size: 13px; outline: none;
   }
-  .toolbar input[type="number"]:focus { border-color: var(--accent); }
+  .cfg-bar input[type="number"]:focus { border-color: var(--accent); }
 
   .cfg { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
   .grp { margin-bottom: 18px; }
@@ -63,37 +67,32 @@
   <button class="btn ghost" id="themeBtn" type="button">浅色</button>
 </header>
 
-<div class="toolbar">
-  <label>预设
-    <select id="preset">
-      <optgroup label="字符">
-        <option value="str">随机字符串</option>
-        <option value="pwd" selected>随机密码</option>
-        <option value="strong">强密码（24 位）</option>
-        <option value="pin">数字 PIN</option>
-        <option value="hex">十六进制 Key</option>
-        <option value="custom">自定义</option>
-      </optgroup>
-      <optgroup label="用户名">
-        <option value="user">随机用户名</option>
-      </optgroup>
-    </select>
-  </label>
-  <label>数量
-    <input type="number" id="count" value="5" min="1" max="200" style="width: 68px">
-  </label>
-  <label id="lenWrap">长度
-    <input type="number" id="len" value="16" min="1" max="256" style="width: 68px">
-  </label>
-  <button class="btn primary" id="genBtn" type="button">生成</button>
-  <div class="spacer"></div>
-  <button class="btn" id="copyBtn" type="button">复制</button>
-  <button class="btn danger" id="clearBtn" type="button">清空</button>
-</div>
-
 <main class="panes">
   <section class="pane">
     <div class="pane-head">字符集与规则 <span class="meta" id="poolMeta">—</span></div>
+    <div class="cfg-bar">
+      <label>预设
+        <select id="preset">
+          <optgroup label="字符">
+            <option value="str">随机字符串</option>
+            <option value="pwd" selected>随机密码</option>
+            <option value="strong">强密码（24 位）</option>
+            <option value="pin">数字 PIN</option>
+            <option value="hex">十六进制 Key</option>
+            <option value="custom">自定义</option>
+          </optgroup>
+          <optgroup label="用户名">
+            <option value="user">随机用户名</option>
+          </optgroup>
+        </select>
+      </label>
+      <label>数量
+        <input type="number" id="count" value="5" min="1" max="200" style="width: 68px">
+      </label>
+      <label id="lenWrap">长度
+        <input type="number" id="len" value="16" min="1" max="256" style="width: 68px">
+      </label>
+    </div>
 
     <div class="cfg" id="charCfg">
       <div class="grp">
@@ -168,7 +167,12 @@
 
   <section class="pane">
     <div class="pane-head">生成结果 <span class="meta" id="outMeta">0 条</span></div>
-    <textarea id="out" spellcheck="false" placeholder="点击「生成」，结果会显示在这里（每行一条）…"></textarea>
+    <textarea id="out" spellcheck="false" placeholder="结果会显示在这里（每行一条）…"></textarea>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制</button>
+      <div class="spacer"></div>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
   </section>
 </main>
 
@@ -205,6 +209,7 @@
     strong: { mode: 'chars', len: 24, sets: { lower: 1, upper: 1, digit: 1, symbol: 1 }, custom: '', exclude: '', perClass: 1, noRepeat: 1, letterStart: 1 },
     pin: { mode: 'chars', len: 6, sets: { lower: 0, upper: 0, digit: 1, symbol: 0 }, custom: '', exclude: '', perClass: 0, noRepeat: 0, letterStart: 0 },
     hex: { mode: 'chars', len: 32, sets: { lower: 0, upper: 0, digit: 0, symbol: 0 }, custom: '0123456789abcdef', exclude: '', perClass: 0, noRepeat: 0, letterStart: 0 },
+    custom: { mode: 'chars', len: 16, sets: { lower: 1, upper: 1, digit: 1, symbol: 0 }, custom: '', exclude: '', perClass: 0, noRepeat: 0, letterStart: 0 },
     user: { mode: 'user' }
   };
 
@@ -478,6 +483,7 @@
     $(id).addEventListener('change', refresh);
   });
   ['count', 'len'].forEach(function (id) {
+    $(id).addEventListener('input', refresh);
     $(id).addEventListener('change', refresh);
   });
 
@@ -494,7 +500,6 @@
     markCustom();
   });
 
-  $('genBtn').addEventListener('click', generate);
   $('copyBtn').addEventListener('click', function () {
     var text = $('out').value;
     if (!text) { Toast.info('没有可复制的内容'); return; }
