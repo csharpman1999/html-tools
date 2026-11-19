@@ -272,6 +272,16 @@ input[type="search"]:focus {
   flex: none;
 }
 
+.toolbar .bar-inner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+}
+
 .toolbar label {
   display: inline-flex;
   align-items: center;
