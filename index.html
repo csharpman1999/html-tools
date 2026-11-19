@@ -194,6 +194,24 @@
   var count = document.getElementById('count');
   var search = document.getElementById('search');
   var tools = Array.isArray(window.HTML_TOOLS) ? window.HTML_TOOLS.slice() : [];
+  var STATE_KEY = 'html-tools-index-state';
+
+  function saveState() {
+    try {
+      sessionStorage.setItem(STATE_KEY, JSON.stringify({
+        scrollY: window.scrollY || window.pageYOffset || 0,
+        search: search.value
+      }));
+    } catch (e) {}
+  }
+
+  function loadState() {
+    try {
+      return JSON.parse(sessionStorage.getItem(STATE_KEY) || 'null');
+    } catch (e) {
+      return null;
+    }
+  }
 
   tools.sort(function (a, b) {
     return (a.name || '').localeCompare(b.name || '', 'zh-CN');
@@ -212,6 +230,7 @@
     var card = document.createElement('a');
     card.className = 'card';
     card.href = tool.file;
+    card.addEventListener('click', function () { saveState(); });
 
     var badge = document.createElement('span');
     badge.className = 'badge';
@@ -261,7 +280,22 @@
     render(search.value.trim().toLowerCase());
   });
 
-  render('');
+  var state = loadState();
+  var keyword = state && typeof state.search === 'string'
+    ? state.search.trim().toLowerCase()
+    : '';
+  if (keyword) search.value = state.search;
+  render(keyword);
+
+  if (state && typeof state.scrollY === 'number' && state.scrollY > 0) {
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        window.scrollTo(0, state.scrollY);
+      });
+    });
+  }
+
+  try { sessionStorage.removeItem(STATE_KEY); } catch (e) {}
 })();
 </script>
 </body>
