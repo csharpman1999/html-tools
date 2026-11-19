@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<script src="../assets/x509.js"></script>
+<title>证书查看器 · HTML Tools</title>
+<style>
+  .card { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); margin-bottom: 14px; }
+  .card h3 { margin: 0 0 10px; font-size: 13px; color: var(--text-dim); font-weight: 500; }
+  .item { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+  .item:last-child { border-bottom: 0; }
+  .item .k { color: var(--text-dim); flex: 0 0 92px; }
+  .item .v { color: var(--text); word-break: break-all; font-family: var(--font-mono); }
+  .item .v.plain { font-family: var(--font-sans); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; font-family: var(--font-mono); }
+  .chip .t { color: var(--accent); margin-right: 6px; font-family: var(--font-sans); }
+  .pem-in { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+  .pem-in textarea { flex: 1; min-height: 220px; resize: none; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; outline: none; white-space: pre; overflow: auto; }
+  .pem-in textarea:focus { border-color: var(--accent); }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar .file-label { display:inline-flex; align-items:center; justify-content:center; height:32px; padding:0 12px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); color:var(--text-dim); font-size:13px; cursor:pointer; }
+  .cfg-bar .file-label:hover { color:var(--text); border-color:var(--accent); }
+  .cfg-bar input[type="file"] { display:none; }
+  .ok-text { color: var(--success); }
+  .bad-text { color: var(--danger); }
+  .empty { color: var(--text-faint); font-size: 13px; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>证书查看器</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>证书输入</span><span class="meta" id="inputMeta">0 字符</span></div>
+    <div class="cfg-bar">
+      <label class="file-label">选择文件（.cer / .crt / .pem）
+        <input type="file" id="fileInput" accept=".cer,.crt,.pem,.der">
+      </label>
+    </div>
+    <div class="tool-wrap" style="flex:1;min-height:0">
+      <div class="inner" style="max-width:none;height:100%">
+        <div class="pem-in">
+          <textarea id="pem" spellcheck="false" placeholder="粘贴 PEM 证书：&#10;-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----&#10;&#10;或点击上方按钮选择 DER / PEM 文件"></textarea>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head"><span>解析结果</span><span class="meta" id="resMeta">—</span></div>
+    <div class="tool-wrap" style="flex:1;min-height:0">
+      <div class="inner" style="max-width:none" id="result">
+        <div class="card"><div class="empty">粘贴证书后自动解析</div></div>
+      </div>
+    </div>
+    <div class="result-bar">
+      <div class="spacer"></div>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>解析在浏览器本地完成，证书内容不上传</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+  var bytesToHex = X509.bytesToHex, colonHex = X509.colonHex, ascii = X509.ascii,
+    bytesToBase64 = X509.bytesToBase64, base64ToBytes = X509.base64ToBytes, utf8Decode = X509.utf8Decode,
+    readNode = X509.readNode, makeReader = X509.makeReader, childrenOf = X509.childrenOf, slice = X509.slice,
+    decodeOID = X509.decodeOID, decodeString = X509.decodeString, parseName = X509.parseName,
+    nameToString = X509.nameToString, parseTime = X509.parseTime, algName = X509.algName,
+    formatIP = X509.formatIP, parseSAN = X509.parseSAN, parseExtensions = X509.parseExtensions,
+    publicKeyInfo = X509.publicKeyInfo, parseCertificate = X509.parseCertificate,
+    pemToBytes = X509.pemToBytes, bytesToPem = X509.bytesToPem;
+
+  function item(k, v, plain) {
+    var row = document.createElement('div'); row.className = 'item';
+    var a = document.createElement('div'); a.className = 'k'; a.textContent = k;
+    var b = document.createElement('div'); b.className = 'v' + (plain ? ' plain' : ''); b.textContent = v;
+    row.appendChild(a); row.appendChild(b);
+    return row;
+  }
+  function card(title) {
+    var c = document.createElement('div'); c.className = 'card';
+    var h = document.createElement('h3'); h.textContent = title;
+    c.appendChild(h);
+    return c;
+  }
+  function render(info, der) {
+    var root = $('result'); root.textContent = '';
+
+    var c1 = card('基本信息');
+    c1.appendChild(item('主题', nameToString(info.subject), true));
+    c1.appendChild(item('颁发者', nameToString(info.issuer), true));
+    c1.appendChild(item('序列号', info.serial));
+    c1.appendChild(item('版本', info.version));
+    c1.appendChild(item('签名算法', info.signature, true));
+    root.appendChild(c1);
+
+    var c2 = card('公钥');
+    c2.appendChild(item('算法', info.pubkey.name, true));
+    c2.appendChild(item('长度', typeof info.pubkey.bits === 'number' ? info.pubkey.bits + ' 位' : info.pubkey.bits));
+    if (info.pubkey.detail) c2.appendChild(item('参数', info.pubkey.detail));
+    root.appendChild(c2);
+
+    var c3 = card('有效期');
+    c3.appendChild(item('生效时间', info.notBefore));
+    c3.appendChild(item('失效时间', info.notAfter));
+    var now = Date.now(), expired = Date.parse(info.notAfter.replace(' UTC', ' GMT'));
+    if (!isNaN(expired)) {
+      var st = document.createElement('div'); st.className = 'item';
+      var k = document.createElement('div'); k.className = 'k'; k.textContent = '当前状态';
+      var v = document.createElement('div'); v.className = 'v plain ' + (now > expired ? 'bad-text' : 'ok-text');
+      v.textContent = now > expired ? '已过期' : '有效';
+      st.appendChild(k); st.appendChild(v); c3.appendChild(st);
+    }
+    root.appendChild(c3);
+
+    var c4 = card('扩展');
+    var san = info.exts.san;
+    if (san.length) {
+      var chipBox = document.createElement('div'); chipBox.className = 'chips';
+      san.forEach(function (s) {
+        var chip = document.createElement('span'); chip.className = 'chip';
+        var t = document.createElement('span'); t.className = 't'; t.textContent = s.type + ':';
+        chip.appendChild(t); chip.appendChild(document.createTextNode(s.value));
+        chipBox.appendChild(chip);
+      });
+      c4.appendChild(item('SAN', '', true));
+      c4.lastChild.querySelector('.v').appendChild(chipBox);
+    } else {
+      c4.appendChild(item('SAN', '无', true));
+    }
+    c4.appendChild(item('是否 CA', info.exts.isCA === null ? '未指定' : (info.exts.isCA ? '是' : '否'), true));
+    if (info.exts.pathLen !== null) c4.appendChild(item('路径长度', String(info.exts.pathLen)));
+    c4.appendChild(item('密钥用途', info.exts.keyUsage.length ? info.exts.keyUsage.join('、') : '未指定', true));
+    if (info.exts.other.length) c4.appendChild(item('其他扩展', info.exts.other.join(', ')));
+    root.appendChild(c4);
+
+    var c5 = card('指纹');
+    c5.appendChild(item('SHA-1', '计算中…'));
+    c5.appendChild(item('SHA-256', '计算中…'));
+    root.appendChild(c5);
+    $('resMeta').textContent = der.length + ' 字节';
+    return c5;
+  }
+
+  async function parseAndRender() {
+    var text = $('pem').value.trim();
+    if (!text) { setStatus('请先粘贴证书 PEM 或选择文件', 'error'); Toast.error('请先粘贴证书 PEM 或选择文件'); return; }
+    var der;
+    try { der = pemToBytes(text); }
+    catch (e) { setStatus('读取失败：' + e.message, 'error'); Toast.error('读取失败', e.message); return; }
+    var card5;
+    try {
+      var info = parseCertificate(der);
+      card5 = render(info, der);
+      setStatus('解析成功 · ' + der.length + ' 字节', 'ok');
+    } catch (e) {
+      var msg = e && e.message ? e.message : String(e);
+      setStatus('解析失败：' + msg, 'error');
+      Toast.error('解析失败', msg);
+      $('result').textContent = '';
+      var c = card('解析失败');
+      c.appendChild(item('错误', msg, true));
+      $('result').appendChild(c);
+      $('resMeta').textContent = '—';
+      return;
+    }
+    try {
+      var sc = window.crypto && window.crypto.subtle;
+      if (!sc) throw new Error('Web Crypto 不可用');
+      var s1 = new Uint8Array(await sc.digest('SHA-1', der));
+      var s2 = new Uint8Array(await sc.digest('SHA-256', der));
+      var rows = card5.querySelectorAll('.item .v');
+      if (rows[0]) rows[0].textContent = colonHex(s1);
+      if (rows[1]) rows[1].textContent = colonHex(s2);
+    } catch (e) {
+      var rows2 = card5.querySelectorAll('.item .v');
+      if (rows2[0]) rows2[0].textContent = '不可用';
+      if (rows2[1]) rows2[1].textContent = '不可用';
+    }
+    Toast.success('证书解析完成');
+  }
+
+  var parseTimer = null;
+  $('clearBtn').addEventListener('click', function () {
+    $('pem').value = '';
+    $('inputMeta').textContent = '0 字符';
+    $('resMeta').textContent = '—';
+    $('result').textContent = '';
+    var c = card('解析结果'); c.appendChild(Object.assign(document.createElement('div'), { className: 'empty', textContent: '粘贴证书后自动解析' }));
+    $('result').appendChild(c);
+    setStatus('已清空', 'idle');
+  });
+  $('pem').addEventListener('input', function () {
+    $('inputMeta').textContent = $('pem').value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(parseTimer);
+    parseTimer = setTimeout(parseAndRender, 160);
+  });
+  $('fileInput').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var u8 = new Uint8Array(reader.result);
+      var text = '';
+      try { text = new TextDecoder('utf-8').decode(u8); } catch (err) { text = ''; }
+      $('pem').value = text.indexOf('BEGIN CERTIFICATE') !== -1 ? text : bytesToPem(u8);
+      $('inputMeta').textContent = f.name + ' · ' + u8.length + ' 字节';
+      setStatus('已载入 ' + f.name + ' · ' + u8.length + ' 字节', 'idle');
+      parseAndRender();
+    };
+    reader.onerror = function () { setStatus('读取文件失败', 'error'); Toast.error('读取文件失败'); };
+    reader.readAsArrayBuffer(f);
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); parseAndRender(); }
+  });
+})();
+</script>
+</body>
+</html>
