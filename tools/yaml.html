@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JSON ↔ YAML · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>JSON ↔ YAML</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span id="leftTitle">JSON</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <div class="cfg-bar">
+      <label>方向
+        <select id="direction">
+          <option value="j2y" selected>JSON → YAML</option>
+          <option value="y2j">YAML → JSON</option>
+        </select>
+      </label>
+      <label>缩进
+        <select id="indent">
+          <option value="2" selected>2 空格</option>
+          <option value="4">4 空格</option>
+        </select>
+      </label>
+      <button class="btn" id="swapBtn" type="button">⇄ 交换</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+    <textarea id="left" spellcheck="false" placeholder='粘贴 JSON，例如：{"name":"张三","age":18,"tags":["a","b"]}'></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span id="rightTitle">YAML</span><span class="meta" id="rightMeta">—</span></div>
+    <textarea id="right" spellcheck="false" readonly placeholder="转换结果显示在这里"></textarea>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>YAML 解析支持常用子集：映射、列表、标量、注释</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var left = $('left'), right = $('right'), statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  // ============ JSON → YAML ============
+  function scalar(v) {
+    if (v === null) return 'null';
+    if (typeof v === 'boolean') return v ? 'true' : 'false';
+    if (typeof v === 'number') return String(v);
+    var s = String(v);
+    if (s === '') return "''";
+    if (/^[-+]?\d+(\.\d+)?$/.test(s) || /^(true|false|null|yes|no|on|off)$/i.test(s) ||
+        /^[{}\[\],&*#?|<>=!%@`]/.test(s) || /:\s/.test(s) || /\s#/.test(s) ||
+        /^\s|\s$/.test(s) || /[\r\n]/.test(s)) {
+      return JSON.stringify(s);
+    }
+    return s;
+  }
+
+  function needsQuoteKey(k) {
+    return !/^[A-Za-z_][A-Za-z0-9_\-.]*$/.test(k);
+  }
+
+  function jsonToYaml(value, indent) {
+    var pad = new Array(indent + 1).join(' ');
+    var lines = [];
+
+    function walk(v, level) {
+      var p = new Array(level * indent + 1).join(' ');
+      if (v === null || typeof v !== 'object') { lines.push(p + scalar(v)); return; }
+
+      if (Array.isArray(v)) {
+        if (!v.length) { lines.push(p + '[]'); return; }
+        v.forEach(function (item) {
+          if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+            var keys = Object.keys(item);
+            if (!keys.length) { lines.push(p + '- {}'); return; }
+            keys.forEach(function (k, i) {
+              var key = needsQuoteKey(k) ? JSON.stringify(k) : k;
+              var val = item[k];
+              if (val !== null && typeof val === 'object') {
+                if (i === 0) lines.push(p + '- ' + key + ':');
+                else lines.push(p + '  ' + key + ':');
+                walk(val, level + (i === 0 ? 1 : 2));
+              } else {
+                if (i === 0) lines.push(p + '- ' + key + ': ' + scalar(val));
+                else lines.push(p + '  ' + key + ': ' + scalar(val));
+              }
+            });
+          } else if (Array.isArray(item)) {
+            lines.push(p + '-');
+            walk(item, level + 1);
+          } else {
+            lines.push(p + '- ' + scalar(item));
+          }
+        });
+        return;
+      }
+
+      var keys = Object.keys(v);
+      if (!keys.length) { lines.push(p + '{}'); return; }
+      keys.forEach(function (k) {
+        var key = needsQuoteKey(k) ? JSON.stringify(k) : k;
+        var val = v[k];
+        if (val !== null && typeof val === 'object') {
+          lines.push(p + key + ':');
+          walk(val, level + 1);
+        } else {
+          lines.push(p + key + ': ' + scalar(val));
+        }
+      });
+    }
+
+    walk(value, 0);
+    return lines.join('\n');
+  }
+
+  // ============ YAML → JSON ============
+  function parseScalar(s) {
+    s = s.trim();
+    if (!s) return '';
+    if ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) {
+      var q = s[0];
+      var inner = s.slice(1, -1);
+      if (q === '"') {
+        try { return JSON.parse(s); } catch (e) { return inner; }
+      }
+      return inner.replace(/''/g, "'");
+    }
+    if (s === 'null' || s === '~' || s === 'Null' || s === 'NULL') return null;
+    if (/^true$/i.test(s)) return true;
+    if (/^false$/i.test(s)) return false;
+    if (/^[-+]?\d+$/.test(s)) return parseInt(s, 10);
+    if (/^[-+]?\d*\.\d+([eE][-+]?\d+)?$/.test(s) || /^[-+]?\d+[eE][-+]?\d+$/.test(s)) return parseFloat(s);
+    if (s === '[]') return [];
+    if (s === '{}') return {};
+    return s;
+  }
+
+  function stripComment(line) {
+    var quote = null;
+    for (var i = 0; i < line.length; i++) {
+      var c = line[i];
+      if (quote) {
+        if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") { quote = c; continue; }
+      if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
+    }
+    return line;
+  }
+
+  function splitKeyValue(s) {
+    var quote = null;
+    for (var i = 0; i < s.length; i++) {
+      var c = s[i];
+      if (quote) {
+        if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") { quote = c; continue; }
+      if (c === ':' && (i === s.length - 1 || /\s/.test(s[i + 1]))) {
+        return [s.slice(0, i).trim(), s.slice(i + 1).trim()];
+      }
+    }
+    return null;
+  }
+
+  function yamlToJson(yaml) {
+    var rawLines = yaml.split(/\r?\n/);
+    var lines = [];
+    rawLines.forEach(function (line) {
+      if (!line.trim()) return;
+      if (/^\s*#/.test(line)) return;
+      if (/^\s*---\s*$/.test(line) || /^\s*\.\.\.\s*$/.test(line)) return;
+      var clean = stripComment(line).replace(/\s+$/, '');
+      if (!clean.trim()) return;
+      var m = clean.match(/^( *)/);
+      var spaces = m ? m[1].length : 0;
+      lines.push({ indent: spaces, text: clean.trim() });
+    });
+    if (!lines.length) return null;
+
+    var pos = 0;
+    function baseIndent() { return lines[pos] ? lines[pos].indent : 0; }
+
+    function parseBlock(indent) {
+      if (pos >= lines.length) return null;
+      var isList = /^-\s|^-$/.test(lines[pos].text);
+
+      if (isList) {
+        var arr = [];
+        while (pos < lines.length && lines[pos].indent === indent && /^-\s|^-$/.test(lines[pos].text)) {
+          var rest = lines[pos].text.replace(/^-\s*/, '').trim();
+          pos++;
+          if (!rest) {
+            if (pos < lines.length && lines[pos].indent > indent) arr.push(parseBlock(lines[pos].indent));
+            else arr.push(null);
+          } else {
+            var kv = splitKeyValue(rest);
+            if (kv) {
+              var obj = {};
+              var key = parseScalar(kv[0]);
+              if (kv[1]) obj[key] = parseScalar(kv[1]);
+              else if (pos < lines.length && lines[pos].indent > indent) obj[key] = parseBlock(lines[pos].indent);
+              else obj[key] = null;
+              // 同一列表项内的后续字段
+              while (pos < lines.length && lines[pos].indent > indent) {
+                var sub = splitKeyValue(lines[pos].text);
+                if (!sub) break;
+                pos++;
+                var k2 = parseScalar(sub[0]);
+                if (sub[1]) obj[k2] = parseScalar(sub[1]);
+                else if (pos < lines.length && lines[pos].indent > indent) obj[k2] = parseBlock(lines[pos].indent);
+                else obj[k2] = null;
+              }
+              arr.push(obj);
+            } else {
+              arr.push(parseScalar(rest));
+            }
+          }
+        }
+        return arr;
+      }
+
+      var map = {};
+      while (pos < lines.length && lines[pos].indent === indent && !/^-\s|^-$/.test(lines[pos].text)) {
+        var pair = splitKeyValue(lines[pos].text);
+        if (!pair) { pos++; continue; }
+        pos++;
+        var k = parseScalar(pair[0]);
+        if (pair[1]) map[k] = parseScalar(pair[1]);
+        else if (pos < lines.length && lines[pos].indent > indent) map[k] = parseBlock(lines[pos].indent);
+        else map[k] = null;
+      }
+      return map;
+    }
+
+    return parseBlock(baseIndent());
+  }
+
+  function updateTitles() {
+    var y2j = $('direction').value === 'y2j';
+    $('leftTitle').textContent = y2j ? 'YAML' : 'JSON';
+    $('rightTitle').textContent = y2j ? 'JSON' : 'YAML';
+    left.placeholder = y2j ? '粘贴 YAML，例如：\nname: 张三\nage: 18\ntags:\n  - a\n  - b'
+      : '粘贴 JSON，例如：{"name":"张三","age":18,"tags":["a","b"]}';
+  }
+
+  function convert() {
+    var text = left.value.trim();
+    if (!text) { setStatus('请先粘贴内容', 'error'); Toast.error('请先粘贴内容'); return; }
+    var out;
+    if ($('direction').value === 'j2y') {
+      var data;
+      try { data = JSON.parse(text); }
+      catch (e) {
+        setStatus('JSON 解析失败：' + e.message, 'error');
+        Toast.error('JSON 解析失败', e.message);
+        return;
+      }
+      out = jsonToYaml(data, parseInt($('indent').value, 10));
+    } else {
+      var obj = yamlToJson(text);
+      if (obj === null) { setStatus('YAML 内容为空或无法解析', 'error'); Toast.error('YAML 内容为空'); return; }
+      out = JSON.stringify(obj, null, parseInt($('indent').value, 10));
+    }
+    right.value = out;
+    $('rightMeta').textContent = out.split('\n').length + ' 行';
+    setStatus('转换完成 · ' + out.split('\n').length + ' 行', 'ok');
+  }
+
+  function copyText() {
+    if (!right.value) { Toast.info('没有可复制的内容'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(right.value).then(function () { Toast.success('已复制'); },
+        function () { Toast.error('复制失败'); });
+    } else {
+      right.select(); document.execCommand('copy'); Toast.success('已复制');
+    }
+  }
+
+  var convertTimer = null;
+  function scheduleConvert() {
+    clearTimeout(convertTimer);
+    convertTimer = setTimeout(convert, 150);
+  }
+  $('direction').addEventListener('change', function () {
+    updateTitles();
+    if (left.value) scheduleConvert();
+  });
+  $('indent').addEventListener('change', scheduleConvert);
+  $('swapBtn').addEventListener('click', function () {
+    var v = left.value;
+    left.value = right.value;
+    right.value = v;
+    $('direction').value = $('direction').value === 'j2y' ? 'y2j' : 'j2y';
+    updateTitles();
+    $('leftMeta').textContent = left.value.length.toLocaleString('en-US') + ' 字符';
+    $('rightMeta').textContent = right.value ? right.value.split('\n').length + ' 行' : '—';
+    setStatus('已交换', 'idle');
+  });
+  $('copyBtn').addEventListener('click', copyText);
+  $('clearBtn').addEventListener('click', function () {
+    left.value = ''; right.value = '';
+    $('leftMeta').textContent = '0 字符';
+    $('rightMeta').textContent = '—';
+    setStatus('已清空', 'idle');
+  });
+  left.addEventListener('input', function () {
+    $('leftMeta').textContent = left.value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(convertTimer);
+    if (left.value) convertTimer = setTimeout(convert, 150);
+    else { right.value = ''; $('rightMeta').textContent = '—'; setStatus('就绪', 'idle'); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); convert(); }
+  });
+
+  updateTitles();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unix 权限计算 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .perm-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+  .perm-table th, .perm-table td { padding: 10px 12px; border: 1px solid var(--border); text-align: center; }
+  .perm-table th { color: var(--text-dim); font-size: 12px; font-weight: 500; background: var(--surface-2); }
+  .perm-table td.label { text-align: left; color: var(--text-dim); font-size: 13px; }
+  .perm-table input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+  .result-box { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); margin-bottom: 14px; }
+  .result-box .k { color: var(--text-dim); font-size: 12px; }
+  .result-box .v { font-family: var(--font-mono); font-size: 22px; color: var(--accent); margin: 4px 0 10px; }
+  .sym { font-family: var(--font-mono); font-size: 18px; letter-spacing: 1px; }
+  .desc { color: var(--text-dim); font-size: 13px; line-height: 2; }
+  .cmd { font-family: var(--font-mono); font-size: 13px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>Unix 权限计算</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>权限位</span><span class="meta" id="meta">勾选即改</span></div>
+    <div class="cfg-bar">
+      <label>文件类型
+        <select id="fileType">
+          <option value="file" selected>普通文件</option>
+          <option value="dir">目录</option>
+        </select>
+      </label>
+      <button class="btn" id="commonBtn" type="button">常用权限</button>
+      <button class="btn danger" id="resetBtn" type="button">重置</button>
+    </div>
+    <div class="tool-wrap" style="flex:1; min-height:0">
+      <div class="inner" style="max-width:none">
+        <table class="perm-table">
+          <thead>
+            <tr><th style="text-align:left">对象</th><th>读 (r)</th><th>写 (w)</th><th>执行 (x)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="label">所有者 (u)</td>
+              <td><input type="checkbox" id="ur" checked></td>
+              <td><input type="checkbox" id="uw" checked></td>
+              <td><input type="checkbox" id="ux" checked></td></tr>
+            <tr><td class="label">所属组 (g)</td>
+              <td><input type="checkbox" id="gr" checked></td>
+              <td><input type="checkbox" id="gw"></td>
+              <td><input type="checkbox" id="gx" checked></td></tr>
+            <tr><td class="label">其他用户 (o)</td>
+              <td><input type="checkbox" id="or" checked></td>
+              <td><input type="checkbox" id="ow"></td>
+              <td><input type="checkbox" id="ox" checked></td></tr>
+          </tbody>
+        </table>
+
+        <h3 style="margin:0 0 8px;font-size:13px;color:var(--text-dim);font-weight:500">特殊权限位（可选）</h3>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--text-dim)">
+          <label><input type="checkbox" id="suid"> SUID (4)</label>
+          <label><input type="checkbox" id="sgid"> SGID (2)</label>
+          <label><input type="checkbox" id="sticky"> Sticky (1)</label>
+        </div>
+
+        <div style="margin-top:18px">
+          <label style="color:var(--text-dim);font-size:12px">或直接输入八进制</label>
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <input type="text" class="inp mono" id="octal" placeholder="755" maxlength="4" style="max-width:120px">
+            <button class="btn" id="applyBtn" type="button">应用</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head"><span>结果</span><span class="meta" id="resMeta">—</span></div>
+    <div class="tool-wrap" style="flex:1; min-height:0">
+      <div class="inner" style="max-width:none">
+        <div class="result-box">
+          <div class="k">八进制</div>
+          <div class="v" id="octalOut">755</div>
+          <div class="k">符号表示</div>
+          <div class="sym" id="symOut" style="margin-top:4px">-rwxr-xr-x</div>
+        </div>
+
+        <div class="result-box">
+          <div class="k">分解</div>
+          <div class="desc" id="breakdown"></div>
+        </div>
+
+        <div class="result-box">
+          <div class="k">命令</div>
+          <div class="cmd" id="cmd" style="margin-top:6px">chmod 755 filename</div>
+        </div>
+      </div>
+    </div>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制命令</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>勾选权限或使用八进制输入</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var ids = ['ur','uw','ux','gr','gw','gx','or','ow','ox','suid','sgid','sticky'];
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function bitToSym(on, ch) { return on ? ch : '-'; }
+
+  function render() {
+    var u = ($('ur').checked ? 4 : 0) + ($('uw').checked ? 2 : 0) + ($('ux').checked ? 1 : 0);
+    var g = ($('gr').checked ? 4 : 0) + ($('gw').checked ? 2 : 0) + ($('gx').checked ? 1 : 0);
+    var o = ($('or').checked ? 4 : 0) + ($('ow').checked ? 2 : 0) + ($('ox').checked ? 1 : 0);
+    var special = ($('suid').checked ? 4 : 0) + ($('sgid').checked ? 2 : 0) + ($('sticky').checked ? 1 : 0);
+
+    var oct = (special ? String(special) : '') + String(u) + String(g) + String(o);
+    var isDir = $('fileType').value === 'dir';
+    var first = isDir ? 'd' : '-';
+
+    var suSym = $('suid').checked ? ($('ux').checked ? 's' : 'S') : (isDir ? '' : '');
+    var sgSym = $('sgid').checked ? ($('gx').checked ? 's' : 'S') : (isDir ? '' : '');
+    var stSym = $('sticky').checked ? ($('ox').checked ? 't' : 'T') : (isDir ? '' : '');
+
+    var uSym = bitToSym($('ur').checked, 'r') + bitToSym($('uw').checked, 'w') + (suSym || bitToSym($('ux').checked, 'x'));
+    var gSym = bitToSym($('gr').checked, 'r') + bitToSym($('gw').checked, 'w') + (sgSym || bitToSym($('gx').checked, 'x'));
+    var oSym = bitToSym($('or').checked, 'r') + bitToSym($('ow').checked, 'w') + (stSym || bitToSym($('ox').checked, 'x'));
+    var sym = first + uSym + gSym + oSym;
+
+    $('octalOut').textContent = oct;
+    $('symOut').textContent = sym;
+    $('resMeta').textContent = oct + ' · ' + sym;
+    $('octal').value = oct;
+
+    $('breakdown').innerHTML =
+      '所有者 (u): <b style="color:var(--text)">' + u + '</b>　读=' + ($('ur').checked ? '是' : '否') +
+      '　写=' + ($('uw').checked ? '是' : '否') + '　执行=' + ($('ux').checked ? '是' : '否') + '<br>' +
+      '所属组 (g): <b style="color:var(--text)">' + g + '</b>　读=' + ($('gr').checked ? '是' : '否') +
+      '　写=' + ($('gw').checked ? '是' : '否') + '　执行=' + ($('gx').checked ? '是' : '否') + '<br>' +
+      '其他用户 (o): <b style="color:var(--text)">' + o + '</b>　读=' + ($('or').checked ? '是' : '否') +
+      '　写=' + ($('ow').checked ? '是' : '否') + '　执行=' + ($('ox').checked ? '是' : '否') +
+      (special ? '<br>特殊位: <b style="color:var(--text)">' + special + '</b>' : '');
+
+    $('cmd').textContent = 'chmod ' + oct + ' filename';
+    setStatus('权限：' + oct, 'ok');
+  }
+
+  ids.forEach(function (id) { $(id).addEventListener('change', render); });
+  $('fileType').addEventListener('change', render);
+
+  $('applyBtn').addEventListener('click', function () {
+    var s = $('octal').value.trim();
+    if (!/^[0-7]{3,4}$/.test(s)) {
+      setStatus('请输入 3 或 4 位八进制（0-7）', 'error');
+      Toast.error('请输入 3 或 4 位八进制');
+      return;
+    }
+    var special = 0;
+    if (s.length === 4) special = parseInt(s[0], 8);
+    var u = parseInt(s[s.length - 3], 8);
+    var g = parseInt(s[s.length - 2], 8);
+    var o = parseInt(s[s.length - 1], 8);
+    $('ur').checked = !!(u & 4); $('uw').checked = !!(u & 2); $('ux').checked = !!(u & 1);
+    $('gr').checked = !!(g & 4); $('gw').checked = !!(g & 2); $('gx').checked = !!(g & 1);
+    $('or').checked = !!(o & 4); $('ow').checked = !!(o & 2); $('ox').checked = !!(o & 1);
+    $('suid').checked = !!(special & 4);
+    $('sgid').checked = !!(special & 2);
+    $('sticky').checked = !!(special & 1);
+    render();
+  });
+
+  $('commonBtn').addEventListener('click', function () {
+    var presets = ['644', '755', '777', '600', '700', '666'];
+    var cur = $('octalOut').textContent;
+    var next = presets[(presets.indexOf(cur) + 1) % presets.length];
+    $('octal').value = next;
+    $('applyBtn').click();
+  });
+
+  $('resetBtn').addEventListener('click', function () {
+    $('octal').value = '755';
+    $('applyBtn').click();
+    setStatus('已重置为 755', 'idle');
+  });
+
+  $('copyBtn').addEventListener('click', function () {
+    var text = $('cmd').textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { Toast.success('已复制命令'); },
+        function () { Toast.error('复制失败'); });
+    } else {
+      var area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+      Toast.success('已复制命令');
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

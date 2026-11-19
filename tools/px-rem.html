@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>px / rem 换算 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .card { padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+  .card h3 { margin: 0 0 12px; font-size: 13px; color: var(--text-dim); font-weight: 500; }
+  .card h3 .meta { margin-left: 8px; color: var(--text-faint); font-variant-numeric: tabular-nums; font-weight: 400; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { color: var(--text-dim); font-size: 12px; }
+  .form-input { height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 14px; outline: none; width: 100%; }
+  .form-input:focus { border-color: var(--accent); }
+  select.form-input { font-family: inherit; }
+  .in-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .num { width: 180px; }
+  .arrow { color: var(--text-faint); }
+  .big { font-family: var(--font-mono); font-size: 18px; color: var(--accent); }
+  .out-line { margin-top: 12px; font-family: var(--font-mono); font-size: 13px; color: var(--text-dim); word-break: break-all; }
+  .scale-note { margin: 10px 0; font-size: 12px; color: var(--text-dim); line-height: 1.8; }
+  .css-out { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-family: var(--font-mono); font-size: 14px; color: var(--tok-str); white-space: pre-wrap; word-break: break-all; }
+  .detail { margin: 10px 0 0; font-size: 12px; color: var(--text-faint); line-height: 1.8; white-space: pre-wrap; }
+  .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); font-weight: 400; cursor: pointer; }
+  #batchArea[hidden] { display: none; }
+  #batchInput { width: 100%; min-height: 130px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 13px; line-height: 1.7; outline: none; resize: vertical; }
+  #batchInput:focus { border-color: var(--accent); }
+  #batchOut { margin: 12px 0 0; padding: 12px 14px; min-height: 60px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-family: var(--font-mono); font-size: 13px; color: var(--tok-str); white-space: pre-wrap; word-break: break-all; }
+  .empty { color: var(--text-faint); font-size: 13px; }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>px / rem 换算</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="tool-wrap">
+  <div class="inner">
+    <div class="cfg-bar">
+      <button class="btn" id="sampleBtn" type="button">示例</button>
+      <div class="spacer"></div>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+    <div class="card">
+      <h3>参数设置 <span class="meta" id="meta">—</span></h3>
+      <div class="form-grid">
+        <div class="field">
+          <label for="root">根字体大小（px）</label>
+          <input class="form-input" id="root" type="number" step="any" value="16">
+        </div>
+        <div class="field">
+          <label for="design">设计稿宽度（px）</label>
+          <input class="form-input" id="design" type="number" step="any" value="750">
+        </div>
+        <div class="field">
+          <label for="viewport">目标视口宽度（px）</label>
+          <input class="form-input" id="viewport" type="number" step="any" value="375">
+        </div>
+        <div class="field">
+          <label for="baseMode">基准模式</label>
+          <select class="form-input" id="baseMode">
+            <option value="vp">视口基准（视口 ÷ 设计稿）</option>
+            <option value="ds">设计稿基准（设计稿 ÷ 视口）</option>
+            <option value="none">不缩放（直接 px ÷ 根字号）</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>功能一 · px ↔ rem 双向换算</h3>
+      <div class="in-row">
+        <input class="form-input num" id="convValue" type="number" step="any" value="24" spellcheck="false">
+        <select class="form-input" id="convUnit">
+          <option value="px">px → rem</option>
+          <option value="rem">rem → px</option>
+        </select>
+        <span class="arrow">=</span>
+        <span class="big" id="convResult">—</span>
+      </div>
+      <div class="out-line" id="convCss">—</div>
+    </div>
+
+    <div class="card">
+      <h3>功能二 · 设计稿等比换算</h3>
+      <div class="in-row">
+        <input class="form-input num" id="designValue" type="number" step="any" value="24" spellcheck="false">
+        <span style="color:var(--text-dim);font-size:12px">设计稿上的 px 值</span>
+      </div>
+      <div class="scale-note" id="scaleNote">—</div>
+      <pre class="css-out" id="designCss">font-size: 0.75rem;</pre>
+      <pre class="detail" id="designDetail">—</pre>
+    </div>
+
+    <div class="card">
+      <h3>批量换算 <label class="switch"><input type="checkbox" id="batchToggle"> 启用（每行一个设计稿 px 值）</label></h3>
+      <div id="batchArea" hidden>
+        <textarea id="batchInput" spellcheck="false" placeholder="每行一个设计稿 px 值，例如：&#10;24&#10;32&#10;48"></textarea>
+        <pre id="batchOut">—</pre>
+      </div>
+    </div>
+
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制结果</button>
+    </div>
+  </div>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>设计稿 750 → 视口 375：先按 0.5 缩放，再除以根字号</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  function setStatus(text, kind) { statusEl.textContent = text; statusEl.setAttribute('data-kind', kind || 'idle'); }
+
+  function positive(id, fallback) {
+    var v = parseFloat($(id).value);
+    return isFinite(v) && v > 0 ? v : fallback;
+  }
+
+  function fmt(n) {
+    if (typeof n !== 'number' || !isFinite(n)) return '—';
+    if (n === 0) return '0';
+    return String(Number(n.toPrecision(10)));
+  }
+
+  function scaleFactor() {
+    var d = positive('design', 750);
+    var vp = positive('viewport', 375);
+    var mode = $('baseMode').value;
+    if (mode === 'vp') return vp / d;
+    if (mode === 'ds') return d / vp;
+    return 1;
+  }
+
+  function conv() {
+    var root = positive('root', 16);
+    var v = parseFloat($('convValue').value);
+    if (isNaN(v)) {
+      $('convResult').textContent = '—';
+      $('convCss').textContent = '—';
+      setStatus('请输入有效数值', 'error');
+      return;
+    }
+    if ($('convUnit').value === 'px') {
+      var rem = v / root;
+      $('convResult').textContent = fmt(rem) + ' rem';
+      $('convCss').textContent = '/* ' + fmt(v) + 'px ÷ ' + fmt(root) + ' */ font-size: ' + fmt(rem) + 'rem;';
+    } else {
+      var px = v * root;
+      $('convResult').textContent = fmt(px) + ' px';
+      $('convCss').textContent = '/* ' + fmt(v) + 'rem × ' + fmt(root) + ' */ font-size: ' + fmt(px) + 'px;';
+    }
+    setStatus('双向换算完成', 'ok');
+  }
+
+  function remFromDesign(px) {
+    return px * scaleFactor() / positive('root', 16);
+  }
+
+  function design() {
+    var v = parseFloat($('designValue').value);
+    if (isNaN(v)) {
+      $('scaleNote').textContent = '—';
+      $('designCss').textContent = '—';
+      $('designDetail').textContent = '—';
+      setStatus('请输入有效数值', 'error');
+      return;
+    }
+    var s = scaleFactor();
+    var root = positive('root', 16);
+    var scaled = v * s;
+    var rem = scaled / root;
+    $('scaleNote').textContent = '缩放比例 ' + fmt(s) + '：' + fmt(v) + 'px × ' + fmt(s) + ' = ' + fmt(scaled) + 'px，再 ÷ ' + fmt(root) + ' = ' + fmt(rem) + 'rem';
+    $('designCss').textContent = 'font-size: ' + fmt(rem) + 'rem;';
+    $('designDetail').textContent = '设计稿 ' + fmt(v) + 'px → 目标视口 ' + fmt(scaled) + 'px → ' + fmt(rem) + 'rem（根字号 ' + fmt(root) + 'px）';
+    setStatus('等比换算完成', 'ok');
+  }
+
+  function batch() {
+    if (!$('batchToggle').checked) return;
+    var lines = $('batchInput').value.split(/\r?\n/);
+    var out = [];
+    lines.forEach(function (line, i) {
+      var t = line.trim();
+      if (!t) return;
+      var v = parseFloat(t);
+      if (isNaN(v)) { out.push('/* 第 ' + (i + 1) + ' 行无效：' + t + ' */'); return; }
+      out.push('/* ' + t + 'px */ font-size: ' + fmt(remFromDesign(v)) + 'rem;');
+    });
+    $('batchOut').textContent = out.length ? out.join('\n') : '—';
+    setStatus('批量换算完成 · ' + out.length + ' 行', 'ok');
+  }
+
+  function renderAll() {
+    $('meta').textContent = '根字号 ' + fmt(positive('root', 16)) + 'px · 比例 ' + fmt(scaleFactor());
+    conv();
+    design();
+    batch();
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  ['root', 'design', 'viewport'].forEach(function (id) { $(id).addEventListener('input', renderAll); });
+  $('baseMode').addEventListener('change', renderAll);
+  $('convValue').addEventListener('input', conv);
+  $('convUnit').addEventListener('change', conv);
+  $('designValue').addEventListener('input', design);
+  $('batchInput').addEventListener('input', batch);
+  $('batchToggle').addEventListener('change', function () {
+    $('batchArea').hidden = !$('batchToggle').checked;
+    if ($('batchToggle').checked) batch();
+    setStatus('就绪', 'idle');
+  });
+
+  $('sampleBtn').addEventListener('click', function () {
+    $('root').value = '16'; $('design').value = '750'; $('viewport').value = '375'; $('baseMode').value = 'vp';
+    $('convValue').value = '24'; $('convUnit').value = 'px';
+    $('designValue').value = '24';
+    $('batchToggle').checked = true; $('batchArea').hidden = false;
+    $('batchInput').value = '24\n32\n48\n64';
+    renderAll();
+    Toast.info('已填入示例值');
+  });
+  $('copyBtn').addEventListener('click', function () {
+    var parts = [$('convCss').textContent, $('designCss').textContent];
+    if ($('batchToggle').checked) parts.push($('batchOut').textContent);
+    var text = parts.filter(function (p) { return p && p !== '—'; }).join('\n');
+    if (!text) { Toast.error('暂无结果可复制'); return; }
+    copyText(text).then(function (ok) {
+      if (ok) Toast.success('结果已复制'); else Toast.error('复制失败', '请手动选择文本');
+    });
+  });
+  $('clearBtn').addEventListener('click', function () {
+    $('convValue').value = ''; $('designValue').value = ''; $('batchInput').value = '';
+    $('convResult').textContent = '—'; $('convCss').textContent = '—';
+    $('scaleNote').textContent = '—'; $('designCss').textContent = '—'; $('designDetail').textContent = '—';
+    $('batchOut').textContent = '—';
+    setStatus('已清空', 'idle');
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

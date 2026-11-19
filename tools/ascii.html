@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII / Unicode 查询 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .toolbar .count { color: var(--text-dim); font-size: 12px; }
+  .block { margin-bottom: 22px; }
+  .block h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--text); }
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip {
+    display: inline-flex; align-items: center; height: 28px; padding: 0 11px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-dim); font-size: 12px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--text); }
+  .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .table-wrap { border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; max-height: 460px; background: var(--surface-2); }
+  .ascii-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
+  .ascii-table th, .ascii-table td { padding: 5px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+  .ascii-table th { position: sticky; top: 0; z-index: 1; color: var(--text-dim); font-weight: 500; background: var(--bg-soft); }
+  .ascii-table tbody tr { cursor: pointer; }
+  .ascii-table tbody tr:hover td { background: var(--accent-soft); }
+  .ascii-table td.num { width: 80px; color: var(--text-dim); }
+  .ascii-table td.ch { width: 80px; text-align: center; font-size: 15px; color: var(--accent); }
+  .ascii-table td.desc { color: var(--text-dim); }
+  .ascii-table td.act { width: 64px; text-align: right; }
+  .mini-copy { height: 24px; padding: 0 8px; font-size: 11px; }
+  .query-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .qbox { padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+  .qbox h3 { margin: 0 0 10px; font-size: 13px; color: var(--text-dim); font-weight: 500; }
+  .qbox input { width: 100%; font-family: var(--font-mono); }
+  .qbox .hint { margin-top: 6px; font-size: 11px; color: var(--text-faint); }
+  .result-row { display: flex; gap: 8px; margin-top: 9px; font-size: 12px; align-items: baseline; }
+  .result-row .k { width: 84px; flex: none; color: var(--text-dim); }
+  .result-row .v { font-family: var(--font-mono); color: var(--text); word-break: break-all; }
+  .result-row .v.big { font-size: 24px; line-height: 1.1; color: var(--accent); }
+  .result-row .v.err { color: var(--danger); }
+  @media (max-width: 860px) { .query-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>ASCII / Unicode 查询</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <div class="bar-inner">
+    <div class="spacer"></div>
+    <span class="count" id="count">—</span>
+    <span>点击字符复制该字符，点击行复制整行</span>
+  </div>
+</div>
+
+<main class="tool-wrap">
+  <div class="inner">
+    <section class="block">
+      <h2>ASCII 码表（0–127）</h2>
+      <div class="filter-bar" id="filters"></div>
+      <div class="table-wrap">
+        <table class="ascii-table">
+          <thead><tr><th>十进制</th><th>十六进制</th><th>字符</th><th>描述</th><th></th></tr></thead>
+          <tbody id="asciiBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>码点与 UTF-8 查询</h2>
+      <div class="query-grid">
+        <div class="qbox">
+          <h3>码点 → 字符</h3>
+          <input type="text" id="cpInput" placeholder="如 20013、0x4E2D 或 U+4E2D" spellcheck="false" autocomplete="off">
+          <div class="hint">支持十进制、0x 十六进制与 U+ 写法</div>
+          <div class="result-row"><span class="k">字符</span><span class="v big" id="cpChar">—</span></div>
+          <div class="result-row"><span class="k">码点</span><span class="v" id="cpPoint">—</span></div>
+          <div class="result-row"><span class="k">UTF-8</span><span class="v" id="cpBytes">—</span></div>
+          <div class="result-row"><span class="k">HTML 实体</span><span class="v" id="cpEntity">—</span></div>
+        </div>
+        <div class="qbox">
+          <h3>字符 → 码点</h3>
+          <input type="text" id="charInput" placeholder="输入一个字符，如 中" spellcheck="false" autocomplete="off">
+          <div class="hint">取输入内容的第一个字符</div>
+          <div class="result-row"><span class="k">字符</span><span class="v big" id="revChar">—</span></div>
+          <div class="result-row"><span class="k">码点</span><span class="v" id="revPoint">—</span></div>
+          <div class="result-row"><span class="k">十进制</span><span class="v" id="revDec">—</span></div>
+          <div class="result-row"><span class="k">UTF-8</span><span class="v" id="revBytes">—</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>ASCII 0–127</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  var CTRL_NAMES = ['NUL','SOH','STX','ETX','EOT','ENQ','ACK','BEL','BS','TAB','LF','VT','FF','CR','SO','SI','DLE','DC1','DC2','DC3','DC4','NAK','SYN','ETB','CAN','EM','SUB','ESC','FS','GS','RS','US','DEL'];
+  var CTRL_ZH = ['空字符','标题开始','正文开始','正文结束','传输结束','请求','确认','响铃','退格','制表符','换行','垂直制表符','换页','回车','移出','移入','数据链路转义','设备控制1','设备控制2','设备控制3','设备控制4','否定确认','同步空闲','传输块结束','取消','介质结束','替换','转义','文件分隔符','组分隔符','记录分隔符','单元分隔符','删除'];
+  var CTRL_SHOW = { 9: '\\t', 10: '\\n', 13: '\\r' };
+
+  function controlDesc(dec) {
+    if (dec === 127) return CTRL_ZH[32];
+    return CTRL_ZH[dec] || CTRL_NAMES[dec] || '控制字符';
+  }
+
+  function controlShow(dec) {
+    if (dec === 127) return 'DEL';
+    return CTRL_SHOW[dec] || CTRL_NAMES[dec] || 'NUL';
+  }
+
+  function hex2(n) {
+    var h = n.toString(16).toUpperCase();
+    return h.length < 2 ? '0' + h : h;
+  }
+
+  function utf8Hex(str) {
+    var bytes;
+    if (typeof TextEncoder !== 'undefined') {
+      bytes = new TextEncoder().encode(str);
+    } else {
+      bytes = [];
+      for (var i = 0; i < str.length; i++) {
+        var c = str.charCodeAt(i);
+        if (c < 0x80) bytes.push(c);
+        else if (c < 0x800) bytes.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
+        else bytes.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
+      }
+    }
+    var out = [];
+    for (var j = 0; j < bytes.length; j++) out.push(hex2(bytes[j]));
+    return out.join(' ');
+  }
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); Toast.success('已复制'); }
+    catch (e) { Toast.error('复制失败'); }
+    document.body.removeChild(ta);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        Toast.success('已复制');
+      }, function () {
+        fallbackCopy(text);
+      });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  var modes = [
+    ['printable','可打印字符'],
+    ['control','控制字符'],
+    ['all','全部']
+  ];
+  var activeMode = 'printable';
+
+  function renderFilters() {
+    $('filters').textContent = '';
+    modes.forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (activeMode === m[0] ? ' active' : '');
+      b.textContent = m[1];
+      b.addEventListener('click', function () {
+        activeMode = m[0];
+        renderFilters();
+        renderTable();
+      });
+      $('filters').appendChild(b);
+    });
+  }
+
+  function renderTable() {
+    var rows = [];
+    for (var dec = 0; dec <= 127; dec++) {
+      var isControl = dec < 32 || dec === 127;
+      if (activeMode === 'printable' && isControl) continue;
+      if (activeMode === 'control' && !isControl) continue;
+      rows.push(dec);
+    }
+
+    var body = $('asciiBody');
+    body.textContent = '';
+    rows.forEach(function (dec) {
+      var isControl = dec < 32 || dec === 127;
+      var ch = isControl ? controlShow(dec) : String.fromCharCode(dec);
+      var desc = isControl ? controlDesc(dec) : (dec === 32 ? '空格' : ch);
+      var line = dec + '  0x' + hex2(dec) + '  ' + ch + '  ' + desc;
+
+      var tr = document.createElement('tr');
+      var tdDec = document.createElement('td');
+      tdDec.className = 'num';
+      tdDec.textContent = dec;
+      vartdHex = document.createElement('td');
+      vartdHex.className = 'num';
+      vartdHex.textContent = '0x' + hex2(dec);
+      var tdCh = document.createElement('td');
+      tdCh.className = 'ch';
+      tdCh.textContent = ch;
+      tdCh.title = '点击复制该字符';
+      var tdDesc = document.createElement('td');
+      tdDesc.className = 'desc';
+      tdDesc.textContent = desc;
+      var tdAct = document.createElement('td');
+      tdAct.className = 'act';
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn mini-copy';
+      btn.textContent = '复制';
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        copyText(String.fromCharCode(dec));
+      });
+      tdAct.appendChild(btn);
+
+      tdCh.addEventListener('click', function (e) {
+        e.stopPropagation();
+        copyText(String.fromCharCode(dec));
+      });
+      tr.addEventListener('click', function () { copyText(line); });
+
+      tr.appendChild(tdDec);
+      tr.appendChild(vartdHex);
+      tr.appendChild(tdCh);
+      tr.appendChild(tdDesc);
+      tr.appendChild(tdAct);
+      body.appendChild(tr);
+    });
+
+    $('count').textContent = rows.length + ' / 128 项';
+    setStatus('显示 ' + rows.length + ' / 128 项', 'ok');
+  }
+
+  function setText(id, value, isError) {
+    var el = $(id);
+    el.textContent = value;
+    var big = (id === 'cpChar' || id === 'revChar') ? ' big' : '';
+    el.className = 'v' + big + (isError ? ' err' : '');
+  }
+
+  function renderCodepoint() {
+    var raw = $('cpInput').value.trim();
+    var fields = ['cpChar','cpPoint','cpBytes','cpEntity'];
+    fields.forEach(function (id) { setText(id, '—', false); });
+    if (!raw) return;
+
+    var cp;
+    if (/^(0x|u\+)/i.test(raw)) {
+      cp = parseInt(raw.replace(/^(0x|u\+)/i, ''), 16);
+    } else if (/^[0-9]+$/.test(raw)) {
+      cp = parseInt(raw, 10);
+    } else if (/^[0-9a-fA-F]+$/.test(raw)) {
+      cp = parseInt(raw, 16);
+    } else {
+      cp = NaN;
+    }
+
+    if (isNaN(cp) || cp < 0 || cp > 0x10FFFF) {
+      setText('cpChar', '无效码点', true);
+      return;
+    }
+
+    var ch = String.fromCodePoint(cp);
+    var hex = cp.toString(16).toUpperCase();
+    while (hex.length < 4) hex = '0' + hex;
+    setText('cpChar', ch === '\n' ? '\\n（换行）' : ch);
+    setText('cpPoint', 'U+' + hex + '（' + cp + '）');
+    setText('cpBytes', utf8Hex(ch));
+    setText('cpEntity', '&#' + cp + ';   &#x' + cp.toString(16) + ';');
+  }
+
+  function renderReverse() {
+    var raw = $('charInput').value;
+    var fields = ['revChar','revPoint','revDec','revBytes'];
+    fields.forEach(function (id) { setText(id, '—', false); });
+    if (!raw) return;
+
+    var cp = raw.codePointAt(0);
+    var ch = String.fromCodePoint(cp);
+    var hex = cp.toString(16).toUpperCase();
+    while (hex.length < 4) hex = '0' + hex;
+    setText('revChar', ch === '\n' ? '\\n（换行）' : ch);
+    setText('revPoint', 'U+' + hex);
+    setText('revDec', String(cp));
+    setText('revBytes', utf8Hex(ch));
+  }
+
+  $('cpInput').addEventListener('input', renderCodepoint);
+  $('charInput').addEventListener('input', renderReverse);
+
+  renderFilters();
+  renderTable();
+})();
+</script>
+</body>
+</html>

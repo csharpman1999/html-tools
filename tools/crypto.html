@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<title>AES / HMAC 加解密 · HTML Tools</title>
+<style>
+  main.panes { display: flex; flex-direction: column; }
+  .crypto-form { flex: none; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .frow { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+  .fld { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 200px; }
+  .fld > span { color: var(--text-dim); font-size: 12px; }
+  .fld input, .fld select { width: 100%; min-width: 0; }
+  .fld.fixed { flex: 0 0 120px; }
+  .hint { margin-top: 9px; color: var(--text-faint); font-size: 12px; line-height: 1.6; }
+  .panes-inner { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); flex: 1; min-height: 0; }
+  .panes-inner .pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+  .panes-inner textarea { white-space: pre-wrap; word-break: break-all; }
+  .cfg-bar, .result-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px; background: var(--bg-soft); flex: none; }
+  .cfg-bar { border-bottom: 1px solid var(--border); }
+  .result-bar { border-top: 1px solid var(--border); }
+  .cfg-bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+  @media (max-width: 860px) {
+    .panes-inner { grid-template-columns: 1fr; grid-template-rows: 220px 220px; }
+  }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>AES / HMAC 加解密</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <div class="cfg-bar">
+    <label>算法
+      <select id="algo">
+        <option value="gcm" selected>AES-GCM</option>
+        <option value="cbc">AES-CBC</option>
+        <option value="hmac">HMAC-SHA256</option>
+      </select>
+    </label>
+    <label>操作
+      <select id="op">
+        <option value="enc" selected>加密 / 生成MAC</option>
+        <option value="dec">解密 / 验证</option>
+      </select>
+    </label>
+    <label>密钥解释
+      <select id="keyFmt">
+        <option value="text" selected>文本</option>
+        <option value="hex">Hex</option>
+      </select>
+    </label>
+    <label>格式
+      <select id="fmt">
+        <option value="base64" selected>base64</option>
+        <option value="hex">hex</option>
+      </select>
+    </label>
+    <div class="spacer"></div>
+    <button class="btn" id="randBtn" type="button">随机 IV</button>
+    <button class="btn" id="swapBtn" type="button">⇄ 交换</button>
+    <button class="btn danger" id="clearBtn" type="button">清空</button>
+  </div>
+  <div class="crypto-form">
+    <div class="frow">
+      <label class="fld"><span>密钥</span><input type="text" id="key" spellcheck="false" placeholder="输入密钥文本或 hex"></label>
+      <label class="fld"><span id="auxLabel">IV / nonce（hex）</span><input type="text" id="aux" spellcheck="false" placeholder="留空则加密时自动生成"></label>
+      <label class="fld fixed"><span>密钥长度</span>
+        <select id="keyLen">
+          <option value="128">128 位</option>
+          <option value="192">192 位</option>
+          <option value="256" selected>256 位</option>
+        </select>
+      </label>
+    </div>
+    <div class="hint" id="hint"></div>
+  </div>
+  <div class="panes-inner">
+    <section class="pane">
+      <div class="pane-head"><span id="leftTitle">明文</span><span class="meta" id="leftMeta">0 字符</span></div>
+      <textarea id="in" spellcheck="false" placeholder="输入明文 / 密文 / 消息"></textarea>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span id="rightTitle">密文</span><span class="meta" id="rightMeta">—</span></div>
+      <textarea id="out" spellcheck="false" readonly placeholder="结果显示在这里"></textarea>
+      <div class="result-bar">
+        <button class="btn" id="copyBtn" type="button">复制</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>基于 Web Crypto（AES-GCM / CBC / HMAC-SHA256），密钥与 IV 不上传</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status'), inEl = $('in'), outEl = $('out');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+  function bytesToHex(u8) {
+    var s = '';
+    for (var i = 0; i < u8.length; i++) s += ('0' + u8[i].toString(16)).slice(-2);
+    return s;
+  }
+  function hexToBytes(s) {
+    s = String(s).replace(/[\s:]/g, '').replace(/^0x/i, '');
+    if (!s) throw new Error('Hex 输入为空');
+    if (s.length % 2 !== 0) throw new Error('Hex 长度必须为偶数');
+    var out = new Uint8Array(s.length / 2);
+    for (var i = 0; i < out.length; i++) {
+      var b = parseInt(s.substr(i * 2, 2), 16);
+      if (isNaN(b)) throw new Error('Hex 含非法字符');
+      out[i] = b;
+    }
+    return out;
+  }
+  function bytesToBase64(u8) {
+    var bin = '', chunk = 0x8000;
+    for (var i = 0; i < u8.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  function base64ToBytes(s) {
+    s = String(s).replace(/\s+/g, '');
+    var bin = atob(s);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function fmtBytes(u8, fmt) { return fmt === 'hex' ? bytesToHex(u8) : bytesToBase64(u8); }
+  function parseBytes(s, fmt) {
+    s = String(s).trim();
+    if (!s) throw new Error('输入为空');
+    return fmt === 'hex' ? hexToBytes(s) : base64ToBytes(s);
+  }
+  function utf8(s) { return new TextEncoder().encode(s); }
+  function fromUtf8(b) { return new TextDecoder('utf-8').decode(b); }
+  function subtle() {
+    var c = window.crypto && window.crypto.subtle;
+    if (!c) throw new Error('当前环境不支持 Web Crypto（需安全上下文）');
+    return c;
+  }
+
+  async function makeKey(algo, usages, sc) {
+    var s = $('key').value;
+    if (!s) throw new Error('请输入密钥');
+    var raw = $('keyFmt').value === 'hex' ? hexToBytes(s) : utf8(s);
+    if (algo === 'hmac') {
+      var hk = await sc.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+      return { key: hk, size: raw.length };
+    }
+    var n = parseInt($('keyLen').value, 10) / 8;
+    var d = await sc.digest('SHA-256', raw);
+    var kb = new Uint8Array(d).slice(0, n);
+    var name = algo === 'gcm' ? 'AES-GCM' : 'AES-CBC';
+    var key = await sc.importKey('raw', kb, { name: name }, false, usages);
+    return { key: key, size: n };
+  }
+
+  function getIV(algo, forEncrypt, sc) {
+    var need = algo === 'gcm' ? 12 : 16;
+    var s = $('aux').value.trim();
+    if (!s) {
+      if (!forEncrypt) throw new Error('请填写 IV（hex，' + need + ' 字节）');
+      var v = new Uint8Array(need);
+      window.crypto.getRandomValues(v);
+      $('aux').value = bytesToHex(v);
+      return v;
+    }
+    var v2 = hexToBytes(s);
+    if (v2.length !== need) {
+      throw new Error('IV 必须为 ' + need + ' 字节（' + need * 2 + ' 位 hex），当前 ' + v2.length + ' 字节');
+    }
+    return v2;
+  }
+
+  async function execute() {
+    var algo = $('algo').value, enc = $('op').value === 'enc', fmt = $('fmt').value;
+    var input = inEl.value;
+    try {
+      var sc = subtle();
+      if (algo === 'hmac') {
+        if (!input) throw new Error('请输入消息');
+        var m = utf8(input);
+        if (enc) {
+          var kp = await makeKey('hmac', null, sc);
+          var sig = new Uint8Array(await sc.sign('HMAC', kp.key, m));
+          outEl.value = bytesToHex(sig);
+          setStatus('MAC 已生成 · 消息 ' + m.length + ' 字节 → MAC ' + sig.length + ' 字节', 'ok');
+        } else {
+          var macHex = $('aux').value.trim();
+          if (!macHex) throw new Error('请在「待验证 MAC」字段填入 hex');
+          var sigBytes = hexToBytes(macHex);
+          var kp2 = await makeKey('hmac', null, sc);
+          var ok = await sc.verify('HMAC', kp2.key, sigBytes, m);
+          outEl.value = ok ? '验证通过' : '验证失败';
+          setStatus(ok ? '验证通过 · 消息 ' + m.length + ' 字节' : '验证失败 · MAC 不匹配', ok ? 'ok' : 'error');
+          Toast[ok ? 'success' : 'error'](ok ? '验证通过' : '验证失败');
+        }
+        $('rightMeta').textContent = outEl.value.length.toLocaleString('en-US') + ' 字符';
+        return;
+      }
+      if (enc) {
+        if (!input) throw new Error('请输入明文');
+        var pt = utf8(input);
+        var iv = getIV(algo, true, sc);
+        var kp3 = await makeKey(algo, ['encrypt'], sc);
+        var nameE = algo === 'gcm' ? 'AES-GCM' : 'AES-CBC';
+        var ct = new Uint8Array(await sc.encrypt({ name: nameE, iv: iv }, kp3.key, pt));
+        outEl.value = fmtBytes(ct, fmt);
+        setStatus('加密完成 · 明文 ' + pt.length + ' 字节 → 密文 ' + ct.length + ' 字节 (' + fmt + ')', 'ok');
+      } else {
+        var ctBytes = parseBytes(input, fmt);
+        var iv2 = getIV(algo, false, sc);
+        var kp4 = await makeKey(algo, ['decrypt'], sc);
+        var nameD = algo === 'gcm' ? 'AES-GCM' : 'AES-CBC';
+        var pt2 = new Uint8Array(await sc.decrypt({ name: nameD, iv: iv2 }, kp4.key, ctBytes));
+        outEl.value = fromUtf8(pt2);
+        setStatus('解密完成 · 密文 ' + ctBytes.length + ' 字节 → 明文 ' + pt2.length + ' 字节', 'ok');
+      }
+      $('rightMeta').textContent = outEl.value.length.toLocaleString('en-US') + ' 字符';
+    } catch (e) {
+      var msg = e && e.message ? e.message : String(e);
+      setStatus('操作失败：' + msg, 'error');
+      Toast.error('操作失败', msg);
+    }
+  }
+
+  function updateUI() {
+    var algo = $('algo').value, enc = $('op').value === 'enc', fmt = $('fmt').value;
+    var isH = algo === 'hmac';
+    $('auxLabel').textContent = isH ? (enc ? 'MAC 值（生成时不需要）' : '待验证 MAC（hex）') : 'IV / nonce（hex）';
+    $('aux').disabled = isH && enc;
+    $('randBtn').disabled = isH;
+    $('keyLen').disabled = isH;
+    $('fmt').disabled = isH;
+    $('leftTitle').textContent = isH ? '消息' : (enc ? '明文' : '密文（' + fmt + '）');
+    $('rightTitle').textContent = isH ? (enc ? 'MAC（hex）' : '验证结果') : (enc ? '密文（' + fmt + '）' : '明文');
+    $('hint').textContent = isH
+      ? 'HMAC-SHA256 输出固定为 hex。验证时：左侧填消息，「待验证 MAC」填生成的 hex。HMAC 直接使用原始密钥字节，无需派生。'
+      : 'AES 密钥将经 SHA-256 派生到所选长度（128 / 192 / 256 位）；AES-GCM 使用 12 字节 IV，AES-CBC 使用 16 字节 IV（PKCS#7 由 Web Crypto 自动处理）。加密时 IV 留空会自动生成并填入。';
+  }
+  function updateMetas() {
+    $('leftMeta').textContent = inEl.value.length.toLocaleString('en-US') + ' 字符';
+    $('rightMeta').textContent = outEl.value ? outEl.value.length.toLocaleString('en-US') + ' 字符' : '—';
+  }
+  function randomIV() {
+    if ($('algo').value === 'hmac') { Toast.info('HMAC 不需要 IV'); return; }
+    var n = $('algo').value === 'gcm' ? 12 : 16;
+    var v = new Uint8Array(n);
+    window.crypto.getRandomValues(v);
+    $('aux').value = bytesToHex(v);
+    setStatus('已生成随机 IV · ' + n + ' 字节', 'idle');
+  }
+  function copyOut() {
+    if (!outEl.value) { Toast.info('没有可复制的内容'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(outEl.value).then(function () { Toast.success('已复制'); }, function () {
+        outEl.select(); document.execCommand('copy'); Toast.success('已复制');
+      });
+    } else {
+      outEl.select(); document.execCommand('copy'); Toast.success('已复制');
+    }
+  }
+
+  var exeTimer = null;
+  function schedule() {
+    clearTimeout(exeTimer);
+    exeTimer = setTimeout(function () {
+      if (inEl.value && $('key').value) execute();
+    }, 200);
+  }
+  $('algo').addEventListener('change', function () { $('aux').value = ''; updateUI(); updateMetas(); schedule(); });
+  $('op').addEventListener('change', function () { updateUI(); schedule(); });
+  $('keyFmt').addEventListener('change', schedule);
+  $('fmt').addEventListener('change', function () { updateUI(); schedule(); });
+  $('randBtn').addEventListener('click', function () { randomIV(); schedule(); });
+  $('copyBtn').addEventListener('click', copyOut);
+  $('swapBtn').addEventListener('click', function () {
+    var t = inEl.value; inEl.value = outEl.value; outEl.value = t;
+    if ($('algo').value !== 'hmac') $('op').value = $('op').value === 'enc' ? 'dec' : 'enc';
+    updateUI(); updateMetas(); setStatus('已交换', 'idle'); schedule();
+  });
+  $('clearBtn').addEventListener('click', function () {
+    clearTimeout(exeTimer);
+    inEl.value = ''; outEl.value = ''; $('aux').value = '';
+    updateMetas(); setStatus('已清空', 'idle');
+  });
+  ['in', 'key', 'aux', 'keyLen'].forEach(function (id) {
+    $(id).addEventListener(id === 'keyLen' ? 'change' : 'input', function () {
+      if (id === 'in') $('leftMeta').textContent = inEl.value.length.toLocaleString('en-US') + ' 字符';
+      schedule();
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); execute(); }
+  });
+
+  updateUI(); updateMetas();
+  try { subtle(); } catch (e) {
+    setStatus(e.message, 'error');
+    $('randBtn').disabled = true;
+    Toast.error(e.message);
+  }
+})();
+</script>
+</body>
+</html>

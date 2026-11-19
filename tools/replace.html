@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>批量查找替换 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar input[type="text"] { width: 150px; }
+  .cfg-bar #find { width: 170px; }
+  .cfg-bar #replacement { width: 170px; }
+  .cfg-bar .chk { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); font-size: 12px; cursor: pointer; }
+  .cfg-bar .chk input { accent-color: var(--accent); }
+  .cfg-bar select { min-width: 110px; }
+  .hint { color: var(--text-faint); font-size: 12px; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>批量查找替换</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>原始文本</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <div class="cfg-bar">
+      <label>查找 <input type="text" id="find" spellcheck="false" placeholder="查找内容"></label>
+      <label>替换为 <input type="text" id="replacement" spellcheck="false" placeholder="替换内容"></label>
+      <label>模式
+        <select id="mode">
+          <option value="text">普通文本</option>
+          <option value="regex">正则表达式</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="caseSensitive">区分大小写</label>
+      <label class="chk"><input type="checkbox" id="global" checked>全局</label>
+      <button class="btn primary" id="replaceBtn" type="button">替换全部</button>
+      <button class="btn" id="swapBtn" type="button">⇄ 交换</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+    <textarea id="left" spellcheck="false" placeholder="输入原始文本"></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>结果</span><span class="meta" id="rightMeta">—</span></div>
+    <textarea id="right" spellcheck="false" readonly placeholder="替换结果显示在这里"></textarea>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span class="hint">正则模式支持 $1 $2 捕获组；普通模式按字面替换</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var left = $('left'), right = $('right'), statusEl = $('status');
+  var SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+  var SAMPLE = [
+    "Hello world, hello HTML Tools.",
+    "This is a sample text. This text can be searched and replaced.",
+    "正则 regex 是强大的工具，regex 可以匹配复杂模式。",
+    "Contact: alice@example.com, bob@example.com",
+    "apple banana apple cherry apple"
+  ].join("\n");
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function escapeRegex(s) { return String(s).replace(SPECIAL, '\\$&'); }
+  function escapeReplacement(s) { return String(s).replace(/\$/g, '$$$$'); }
+
+  function flags() {
+    var f = '';
+    if (!$('caseSensitive').checked) f += 'i';
+    if ($('global').checked) f += 'g';
+    return f;
+  }
+
+  function countMatches(str, source, fl) {
+    var f = fl.indexOf('g') === -1 ? fl + 'g' : fl;
+    var re;
+    try { re = new RegExp(source, f); } catch (e) { return -1; }
+    var count = 0, m;
+    while ((m = re.exec(str)) !== null) {
+      count++;
+      if (m[0].length === 0) re.lastIndex++;
+      if (count > 100000) break;
+    }
+    return count;
+  }
+
+  function preview() {
+    var text = left.value;
+    var findVal = $('find').value;
+    var repVal = $('replacement').value;
+    var isRegex = $('mode').value === 'regex';
+    var fl = flags();
+
+    $('leftMeta').textContent = text.length.toLocaleString('en-US') + ' 字符';
+
+    if (findVal === '') {
+      right.value = text;
+      $('rightMeta').textContent = text.length.toLocaleString('en-US') + ' 字符';
+      setStatus('命中 0 处 · 请输入查找内容', 'idle');
+      return;
+    }
+
+    var source = isRegex ? findVal : escapeRegex(findVal);
+    var replacement = isRegex ? repVal : escapeReplacement(repVal);
+    var re;
+    try {
+      re = new RegExp(source, fl);
+    } catch (e) {
+      right.value = '';
+      $('rightMeta').textContent = '—';
+      setStatus('正则表达式无效：' + e.message, 'error');
+      return;
+    }
+
+    var hits = countMatches(text, source, fl);
+    if (hits < 0) {
+      right.value = '';
+      $('rightMeta').textContent = '—';
+      setStatus('正则表达式无效', 'error');
+      return;
+    }
+
+    var result = text.replace(re, replacement);
+    right.value = result;
+    $('rightMeta').textContent = result.length.toLocaleString('en-US') + ' 字符';
+    setStatus('命中 ' + hits + ' 处 · 已替换 ' + ($('global').checked ? '全部' : '首处'), hits > 0 ? 'ok' : 'idle');
+  }
+
+  function copyResult() {
+    if (!right.value) { Toast.info('没有可复制的内容'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(right.value).then(function () { Toast.success('已复制'); },
+        function () { fallbackCopy(); });
+    } else {
+      fallbackCopy();
+    }
+  }
+  function fallbackCopy() {
+    right.select();
+    try { document.execCommand('copy'); Toast.success('已复制'); }
+    catch (e) { Toast.error('复制失败'); }
+  }
+
+  ['find', 'replacement', 'mode', 'caseSensitive', 'global'].forEach(function (id) {
+    $(id).addEventListener('input', preview);
+    $(id).addEventListener('change', preview);
+  });
+  left.addEventListener('input', preview);
+  $('replaceBtn').addEventListener('click', function () {
+    preview();
+    var status = statusEl.getAttribute('data-kind');
+    if (status === 'error') { Toast.error('替换失败', statusEl.textContent); return; }
+    Toast.success('替换完成');
+  });
+  $('swapBtn').addEventListener('click', function () {
+    var v = left.value;
+    left.value = right.value;
+    right.value = v;
+    preview();
+    setStatus('已交换', 'idle');
+  });
+  $('copyBtn').addEventListener('click', copyResult);
+  $('clearBtn').addEventListener('click', function () {
+    left.value = ''; right.value = '';
+    $('find').value = ''; $('replacement').value = '';
+    $('leftMeta').textContent = '0 字符';
+    $('rightMeta').textContent = '—';
+    setStatus('已清空', 'idle');
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); $('replaceBtn').click(); }
+  });
+
+  left.value = SAMPLE;
+  $('find').value = 'hello';
+  $('replacement').value = 'Hi';
+  preview();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git 命令速查 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .toolbar input[type="search"] { width: 300px; max-width: 60vw; }
+  .toolbar .count { color: var(--text-dim); font-size: 12px; }
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chip {
+    display: inline-flex; align-items: center; height: 28px; padding: 0 11px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-dim); font-size: 12px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--text); }
+  .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .entry-list { display: flex; flex-direction: column; gap: 8px; }
+  .entry {
+    display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
+  }
+  .entry:hover { border-color: var(--border-strong); }
+  .entry .main { flex: 1; min-width: 0; }
+  .entry .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; }
+  .entry .cmd { font-family: var(--font-mono); font-size: 14px; font-weight: 600; color: var(--accent); word-break: break-all; }
+  .entry .cat { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text-faint); white-space: nowrap; }
+  .entry .desc { font-size: 13px; color: var(--text); margin-top: 4px; }
+  .entry .example { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: 4px; word-break: break-all; }
+  .entry .example::before { content: '$ '; color: var(--text-faint); }
+  .entry .copy { flex: none; height: 28px; padding: 0 10px; font-size: 12px; }
+  .empty { padding: 40px; text-align: center; color: var(--text-faint); font-size: 13px; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>Git 命令速查</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <div class="bar-inner">
+    <input type="search" id="search" placeholder="搜索命令 / 说明…" autocomplete="off" spellcheck="false">
+    <span class="count" id="count">—</span>
+    <div class="spacer"></div>
+    <span>点击「复制」复制示例命令</span>
+  </div>
+</div>
+
+<main class="tool-wrap">
+  <div class="inner">
+    <div class="filter-bar" id="filters"></div>
+    <div class="entry-list" id="list"></div>
+  </div>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>共 0 条</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  var DATA = [
+    ['仓库初始化','git init','在当前目录初始化一个空仓库','git init'],
+    ['仓库初始化','git clone','克隆远程仓库到本地','git clone <url>'],
+    ['仓库初始化','git clone -b','克隆指定分支','git clone -b dev <url>'],
+    ['仓库初始化','git clone --depth','浅克隆，只取最近提交','git clone --depth 1 <url>'],
+    ['查看','git status','查看工作区与暂存区状态','git status'],
+    ['查看','git status -s','以简短格式查看状态','git status -s'],
+    ['查看','git diff','查看未暂存的改动','git diff'],
+    ['查看','git diff --staged','查看已暂存的改动','git diff --staged'],
+    ['查看','git show','查看某次提交的详情','git show HEAD'],
+    ['查看','git ls-files','列出所有被跟踪的文件','git ls-files'],
+    ['提交','git add','暂存指定文件','git add <file>'],
+    ['提交','git add .','暂存当前目录所有改动','git add .'],
+    ['提交','git add -p','交互式选择要暂存的补丁','git add -p'],
+    ['提交','git commit','提交已暂存的改动','git commit -m "message"'],
+    ['提交','git commit -am','暂存并提交所有已跟踪文件的改动','git commit -am "message"'],
+    ['提交','git commit --amend','修补上一次提交','git commit --amend --no-edit'],
+    ['分支','git branch','列出本地分支','git branch'],
+    ['分支','git branch -a','列出本地与远程所有分支','git branch -a'],
+    ['分支','git branch <name>','创建新分支','git branch dev'],
+    ['分支','git branch -m','重命名当前分支','git branch -m new-name'],
+    ['分支','git branch -d','删除已合并的分支','git branch -d dev'],
+    ['分支','git branch -D','强制删除未合并的分支','git branch -D dev'],
+    ['分支','git checkout -b','创建并切换到新分支','git checkout -b dev'],
+    ['分支','git switch','切换分支','git switch dev'],
+    ['分支','git switch -c','创建并切换到新分支','git switch -c dev'],
+    ['分支','git switch -','切回上一个分支','git switch -'],
+    ['合并变基','git merge','将指定分支合并到当前分支','git merge dev'],
+    ['合并变基','git merge --no-ff','禁用快进式合并，保留合并提交','git merge --no-ff dev'],
+    ['合并变基','git merge --abort','中止正在进行的合并','git merge --abort'],
+    ['合并变基','git rebase','把当前分支变基到指定分支','git rebase main'],
+    ['合并变基','git rebase -i','交互式变基，可整理提交','git rebase -i HEAD~3'],
+    ['合并变基','git rebase --continue','解决冲突后继续变基','git rebase --continue'],
+    ['合并变基','git rebase --abort','中止变基','git rebase --abort'],
+    ['合并变基','git cherry-pick','挑选某个提交应用到当前分支','git cherry-pick <commit>'],
+    ['远程','git remote -v','查看远程仓库地址','git remote -v'],
+    ['远程','git remote add','添加远程仓库','git remote add origin <url>'],
+    ['远程','git remote remove','删除远程仓库','git remote remove origin'],
+    ['远程','git fetch','获取远程更新但不合并','git fetch origin'],
+    ['远程','git pull','拉取远程分支并合并','git pull origin main'],
+    ['远程','git pull --rebase','拉取并以变基方式更新','git pull --rebase'],
+    ['远程','git push','推送本地分支到远程','git push origin main'],
+    ['远程','git push -u','推送并设置上游分支','git push -u origin main'],
+    ['远程','git push --force-with-lease','较安全地强制推送','git push --force-with-lease'],
+    ['远程','git branch -vv','查看本地分支与远程的跟踪关系','git branch -vv'],
+    ['撤销','git restore','丢弃工作区的改动','git restore <file>'],
+    ['撤销','git restore --staged','将文件移出暂存区','git restore --staged <file>'],
+    ['撤销','git reset','回退暂存区到指定提交','git reset <commit>'],
+    ['撤销','git reset --soft','只回退提交，保留暂存区与工作区','git reset --soft HEAD~1'],
+    ['撤销','git reset --hard','彻底回退到指定提交（危险）','git reset --hard <commit>'],
+    ['撤销','git revert','生成一个反向提交来撤销更改','git revert <commit>'],
+    ['撤销','git checkout --','用暂存区内容覆盖工作区文件','git checkout -- <file>'],
+    ['撤销','git clean -fd','删除未跟踪的文件与目录','git clean -fd'],
+    ['暂存','git stash','暂存当前工作区与暂存区改动','git stash'],
+    ['暂存','git stash push -m','带说明地暂存改动','git stash push -m "wip"'],
+    ['暂存','git stash -u','连同未跟踪文件一起暂存','git stash -u'],
+    ['暂存','git stash list','查看暂存列表','git stash list'],
+    ['暂存','git stash show','查看某次暂存的改动','git stash show stash@{0}'],
+    ['暂存','git stash pop','恢复最近一次暂存并删除记录','git stash pop'],
+    ['暂存','git stash apply','应用某次暂存但保留记录','git stash apply stash@{0}'],
+    ['暂存','git stash drop','删除某次暂存','git stash drop stash@{0}'],
+    ['暂存','git stash clear','清空所有暂存','git stash clear'],
+    ['日志','git log','查看提交历史','git log'],
+    ['日志','git log --oneline','以单行形式查看历史','git log --oneline'],
+    ['日志','git log --graph','以图形方式查看分支历史','git log --graph --oneline --all'],
+    ['日志','git log -n','查看最近 n 条提交','git log -5'],
+    ['日志','git log --author','按作者筛选提交','git log --author="name"'],
+    ['日志','git log --since','按时间筛选提交','git log --since="2024-01-01"'],
+    ['日志','git log --stat','查看每次提交的文件统计','git log --stat'],
+    ['日志','git blame','逐行查看文件的提交来源','git blame <file>'],
+    ['日志','git reflog','查看本地引用变更历史','git reflog'],
+    ['标签','git tag','列出所有标签','git tag'],
+    ['标签','git tag <name>','创建轻量标签','git tag v1.0'],
+    ['标签','git tag -a','创建附注标签','git tag -a v1.0 -m "release"'],
+    ['标签','git tag -d','删除本地标签','git tag -d v1.0'],
+    ['标签','git push --tags','推送所有标签到远程','git push origin --tags'],
+    ['标签','git push origin <tag>','推送单个标签','git push origin v1.0'],
+    ['配置','git config --global user.name','设置全局用户名','git config --global user.name "Name"'],
+    ['配置','git config --global user.email','设置全局邮箱','git config --global user.email "a@b.com"'],
+    ['配置','git config --list','查看所有配置','git config --list'],
+    ['配置','git config --global core.editor','设置默认编辑器','git config --global core.editor vim'],
+    ['配置','git config --global alias','设置命令别名','git config --global alias.st status'],
+    ['配置','git config --unset','删除某项配置','git config --global --unset user.name']
+  ];
+
+  var cats = [];
+  DATA.forEach(function (row) { if (cats.indexOf(row[0]) === -1) cats.push(row[0]); });
+
+  var activeCat = 'all';
+  var keyword = '';
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); Toast.success('已复制'); }
+    catch (e) { Toast.error('复制失败'); }
+    document.body.removeChild(ta);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        Toast.success('已复制');
+      }, function () {
+        fallbackCopy(text);
+      });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function renderFilters() {
+    $('filters').textContent = '';
+    ['all'].concat(cats).forEach(function (cat) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (activeCat === cat ? ' active' : '');
+      b.textContent = cat === 'all' ? '全部' : cat;
+      b.addEventListener('click', function () {
+        activeCat = cat;
+        renderFilters();
+        render();
+      });
+      $('filters').appendChild(b);
+    });
+  }
+
+  function render() {
+    var kw = keyword.toLowerCase();
+    var shown = DATA.filter(function (row) {
+      if (activeCat !== 'all' && row[0] !== activeCat) return false;
+      if (!kw) return true;
+      return (row[0] + ' ' + row[1] + ' ' + row[2] + ' ' + row[3]).toLowerCase().indexOf(kw) !== -1;
+    });
+
+    $('list').textContent = '';
+    if (!shown.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '没有匹配的命令';
+      $('list').appendChild(empty);
+    }
+
+    shown.forEach(function (row) {
+      var item = document.createElement('div');
+      item.className = 'entry';
+
+      var main = document.createElement('div');
+      main.className = 'main';
+      var line = document.createElement('div');
+      line.className = 'line';
+      var cmd = document.createElement('span');
+      cmd.className = 'cmd';
+      cmd.textContent = row[1];
+      var cat = document.createElement('span');
+      cat.className = 'cat';
+      cat.textContent = row[0];
+      line.appendChild(cmd);
+      line.appendChild(cat);
+      var desc = document.createElement('div');
+      desc.className = 'desc';
+      desc.textContent = row[2];
+      var example = document.createElement('div');
+      example.className = 'example';
+      example.textContent = row[3];
+      main.appendChild(line);
+      main.appendChild(desc);
+      main.appendChild(example);
+
+      var copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn copy';
+      copy.textContent = '复制';
+      copy.addEventListener('click', function () { copyText(row[3]); });
+
+      item.appendChild(main);
+      item.appendChild(copy);
+      $('list').appendChild(item);
+    });
+
+    $('count').textContent = shown.length + ' / ' + DATA.length + ' 条';
+    setStatus('显示 ' + shown.length + ' / ' + DATA.length + ' 条', shown.length ? 'ok' : 'idle');
+  }
+
+  $('search').addEventListener('input', function (e) {
+    keyword = e.target.value.trim();
+    render();
+  });
+
+  renderFilters();
+  render();
+})();
+</script>
+</body>
+</html>

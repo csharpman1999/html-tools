@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>端口速查 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .toolbar input[type="search"] { width: 300px; max-width: 60vw; }
+  .toolbar .count { color: var(--text-dim); font-size: 12px; }
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chip {
+    display: inline-flex; align-items: center; height: 28px; padding: 0 11px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-dim); font-size: 12px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--text); }
+  .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .entry-list { display: flex; flex-direction: column; gap: 8px; }
+  .entry {
+    display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
+  }
+  .entry:hover { border-color: var(--border-strong); }
+  .entry .main { flex: 1; min-width: 0; }
+  .entry .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; }
+  .entry .port { font-family: var(--font-mono); font-size: 16px; font-weight: 600; color: var(--accent); }
+  .entry .service { font-family: var(--font-mono); font-size: 13px; color: var(--text); font-weight: 500; }
+  .entry .proto { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text-faint); font-family: var(--font-mono); }
+  .entry .desc { font-size: 12px; color: var(--text-dim); margin-top: 4px; line-height: 1.6; }
+  .entry .copy { flex: none; height: 28px; padding: 0 10px; font-size: 12px; }
+  .empty { padding: 40px; text-align: center; color: var(--text-faint); font-size: 13px; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>端口速查</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <div class="bar-inner">
+    <input type="search" id="search" placeholder="搜索端口 / 服务 / 说明…" autocomplete="off" spellcheck="false">
+    <span class="count" id="count">—</span>
+    <div class="spacer"></div>
+    <span>点击「复制」复制整行</span>
+  </div>
+</div>
+
+<main class="tool-wrap">
+  <div class="inner">
+    <div class="filter-bar" id="filters"></div>
+    <div class="entry-list" id="list"></div>
+  </div>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>共 0 条</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  var DATA = [
+    [20,'TCP','FTP-DATA','文件传输协议（数据通道）'],
+    [21,'TCP','FTP','文件传输协议（控制通道）'],
+    [22,'TCP','SSH','安全外壳，远程登录与文件传输'],
+    [23,'TCP','Telnet','远程登录（明文，不安全）'],
+    [25,'TCP','SMTP','简单邮件传输协议'],
+    [53,'TCP/UDP','DNS','域名系统'],
+    [67,'UDP','DHCP-Server','动态主机配置协议（服务端）'],
+    [68,'UDP','DHCP-Client','动态主机配置协议（客户端）'],
+    [69,'UDP','TFTP','简单文件传输协议'],
+    [80,'TCP','HTTP','超文本传输协议'],
+    [110,'TCP','POP3','邮局协议第 3 版'],
+    [111,'TCP/UDP','RPC','远程过程调用'],
+    [123,'UDP','NTP','网络时间协议'],
+    [135,'TCP','MS-RPC','Microsoft 远程过程调用'],
+    [137,'UDP','NetBIOS-NS','NetBIOS 名称服务'],
+    [138,'UDP','NetBIOS-DGM','NetBIOS 数据报服务'],
+    [139,'TCP','NetBIOS-SSN','NetBIOS 会话服务'],
+    [143,'TCP','IMAP','互联网邮件访问协议'],
+    [161,'UDP','SNMP','简单网络管理协议'],
+    [162,'UDP','SNMP-Trap','SNMP 陷阱通知'],
+    [179,'TCP','BGP','边界网关协议'],
+    [389,'TCP','LDAP','轻量目录访问协议'],
+    [443,'TCP','HTTPS','安全超文本传输协议'],
+    [445,'TCP','SMB','服务器消息块，文件与打印机共享'],
+    [465,'TCP','SMTPS','SMTP over SSL/TLS'],
+    [514,'UDP','Syslog','系统日志服务'],
+    [515,'TCP','LPD','行式打印机守护进程'],
+    [587,'TCP','SMTP-Submission','邮件提交（STARTTLS）'],
+    [631,'TCP/UDP','IPP','互联网打印协议'],
+    [636,'TCP','LDAPS','LDAP over SSL/TLS'],
+    [873,'TCP','rsync','rsync 文件同步'],
+    [993,'TCP','IMAPS','IMAP over SSL/TLS'],
+    [995,'TCP','POP3S','POP3 over SSL/TLS'],
+    [1080,'TCP','SOCKS','SOCKS 代理服务'],
+    [1194,'TCP/UDP','OpenVPN','OpenVPN 虚拟专用网络'],
+    [1433,'TCP','MSSQL','Microsoft SQL Server 数据库'],
+    [1521,'TCP','Oracle','Oracle 数据库监听器'],
+    [2049,'TCP/UDP','NFS','网络文件系统'],
+    [2083,'TCP/UDP','AIM','AOL 即时通讯'],
+    [2181,'TCP','ZooKeeper','ZooKeeper 协调服务'],
+    [2375,'TCP','Docker-API','Docker 守护进程 API（未加密）'],
+    [3306,'TCP','MySQL','MySQL 数据库'],
+    [3389,'TCP','RDP','远程桌面协议'],
+    [3690,'TCP','SVN','Subversion 版本控制'],
+    [4443,'TCP','HTTPS-Alt','备用 HTTPS 端口'],
+    [5060,'TCP/UDP','SIP','会话发起协议'],
+    [5432,'TCP','PostgreSQL','PostgreSQL 数据库'],
+    [5601,'TCP','Kibana','Kibana 数据可视化'],
+    [5900,'TCP','VNC','虚拟网络计算，远程桌面'],
+    [6379,'TCP','Redis','Redis 内存数据库'],
+    [6443,'TCP','Kubernetes-API','Kubernetes API Server'],
+    [7001,'TCP','WebLogic','Oracle WebLogic 应用服务器'],
+    [8000,'TCP','HTTP-Alt','备用 HTTP 端口'],
+    [8080,'TCP','HTTP-Proxy','HTTP 代理 / Tomcat 默认端口'],
+    [8086,'TCP','InfluxDB','InfluxDB 时序数据库'],
+    [8090,'TCP','HTTP-Alt2','备用 HTTP 端口'],
+    [8443,'TCP','HTTPS-Alt2','备用 HTTPS / Tomcat SSL 端口'],
+    [8888,'TCP','Jupyter','Jupyter Notebook'],
+    [9000,'TCP','MinIO','MinIO 对象存储'],
+    [9092,'TCP','Kafka','Kafka 消息队列'],
+    [9200,'TCP','Elasticsearch','Elasticsearch 搜索服务'],
+    [9300,'TCP','ES-Node','Elasticsearch 节点间通信'],
+    [10000,'TCP','Webmin','Webmin 系统管理界面'],
+    [11211,'TCP/UDP','Memcached','Memcached 缓存服务'],
+    [15672,'TCP','RabbitMQ-Mgmt','RabbitMQ 管理界面'],
+    [16379,'TCP','Redis-Cluster','Redis 集群总线端口'],
+    [27017,'TCP','MongoDB','MongoDB 数据库'],
+    [27018,'TCP','MongoDB-Shard','MongoDB 分片服务器'],
+    [50000,'TCP','DB2','IBM DB2 数据库']
+  ];
+
+  var filters = ['all','TCP','UDP'];
+  var activeFilter = 'all';
+  var keyword = '';
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); Toast.success('已复制'); }
+    catch (e) { Toast.error('复制失败'); }
+    document.body.removeChild(ta);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        Toast.success('已复制');
+      }, function () {
+        fallbackCopy(text);
+      });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function lineOf(row) {
+    return row[0] + '  ' + row[1] + '  ' + row[2] + '  ' + row[3];
+  }
+
+  function renderFilters() {
+    $('filters').textContent = '';
+    filters.forEach(function (f) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (activeFilter === f ? ' active' : '');
+      b.textContent = f === 'all' ? '全部' : f;
+      b.addEventListener('click', function () {
+        activeFilter = f;
+        renderFilters();
+        render();
+      });
+      $('filters').appendChild(b);
+    });
+  }
+
+  function render() {
+    var kw = keyword.toLowerCase();
+    var shown = DATA.filter(function (row) {
+      if (activeFilter === 'TCP' && row[1].indexOf('TCP') === -1) return false;
+      if (activeFilter === 'UDP' && row[1].indexOf('UDP') === -1) return false;
+      if (!kw) return true;
+      return (row[0] + ' ' + row[1] + ' ' + row[2] + ' ' + row[3]).toLowerCase().indexOf(kw) !== -1;
+    });
+
+    $('list').textContent = '';
+    if (!shown.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '没有匹配的端口';
+      $('list').appendChild(empty);
+    }
+
+    shown.forEach(function (row) {
+      var item = document.createElement('div');
+      item.className = 'entry';
+
+      var main = document.createElement('div');
+      main.className = 'main';
+      var line = document.createElement('div');
+      line.className = 'line';
+      var port = document.createElement('span');
+      port.className = 'port';
+      port.textContent = row[0];
+      var service = document.createElement('span');
+      service.className = 'service';
+      service.textContent = row[2];
+      var proto = document.createElement('span');
+      proto.className = 'proto';
+      proto.textContent = row[1];
+      line.appendChild(port);
+      line.appendChild(service);
+      line.appendChild(proto);
+      var desc = document.createElement('div');
+      desc.className = 'desc';
+      desc.textContent = row[3];
+      main.appendChild(line);
+      main.appendChild(desc);
+
+      var copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn copy';
+      copy.textContent = '复制';
+      copy.addEventListener('click', function () { copyText(lineOf(row)); });
+
+      item.appendChild(main);
+      item.appendChild(copy);
+      $('list').appendChild(item);
+    });
+
+    $('count').textContent = shown.length + ' / ' + DATA.length + ' 条';
+    setStatus('显示 ' + shown.length + ' / ' + DATA.length + ' 条', shown.length ? 'ok' : 'idle');
+  }
+
+  $('search').addEventListener('input', function (e) {
+    keyword = e.target.value.trim();
+    render();
+  });
+
+  renderFilters();
+  render();
+})();
+</script>
+</body>
+</html>

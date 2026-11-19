@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JSON Path 查询 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .cfg-bar #path { width: 260px; font-family: var(--font-mono); }
+  .cfg-bar select { min-width: 120px; }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; height: 28px; padding: 0 10px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-dim); font-size: 12px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .result-box {
+    flex: 1; min-height: 0; margin: 12px; padding: 12px 14px; overflow: auto;
+    border: 1px solid var(--accent); border-radius: var(--radius);
+    background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-soft);
+  }
+  .result-box.error { border-color: var(--danger); background: var(--danger-soft); }
+  .result-box pre { flex: none; padding: 0; margin: 0; background: transparent; overflow: auto; white-space: pre; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; color: var(--text); }
+  .result-empty { color: var(--text-faint); font-size: 13px; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>JSON Path 查询</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>JSON</span><span class="meta" id="meta">0 字符</span></div>
+    <div class="cfg-bar">
+      <label>路径 <input type="text" id="path" value="$" spellcheck="false" placeholder="例如 $.store.book[0].title"></label>
+      <label>示例
+        <select id="sampleSelect">
+          <option value="">选择示例…</option>
+          <option value="0">商店数据</option>
+          <option value="1">数组下标</option>
+          <option value="2">递归下降</option>
+          <option value="3">通配符</option>
+        </select>
+      </label>
+      <div class="chips" id="chips"></div>
+    </div>
+    <textarea id="input" spellcheck="false" placeholder="输入 JSON 文本"></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>查询结果</span><span class="meta" id="resMeta">—</span></div>
+    <div class="result-box" id="resultBox">
+      <pre id="result" class="result-empty">输入后自动查询</pre>
+    </div>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>支持 $ / .key / [key] / [0] / [*] / .* / ..key</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var input = $('input'), resultEl = $('result'), statusEl = $('status');
+  var lastResult = '';
+  var samples = [
+    {
+      name: '商店数据',
+      path: '$.store.book[*].author',
+      json: { store: { book: [
+        { category: 'reference', author: 'Nigel Rees', title: 'Sayings', price: 8.95 },
+        { category: 'fiction', author: 'Evelyn Waugh', title: 'Sword of Honour', price: 12.99 },
+        { category: 'fiction', author: 'Herman Melville', title: 'Moby Dick', price: 8.99 }
+      ], bicycle: { color: 'red', price: 19.95 } }, expensive: 10 }
+    },
+    {
+      name: '数组下标',
+      path: '$.users[1]',
+      json: { users: ['Alice', 'Bob', 'Carol', 'Dave'], count: 4, active: true }
+    },
+    {
+      name: '递归下降',
+      path: '$..name',
+      json: { name: 'root', children: [ { name: 'alpha', children: [ { name: 'beta' } ] }, { name: 'gamma' } ] }
+    },
+    {
+      name: '通配符',
+      path: '$.*',
+      json: { name: 'Demo', version: 2, tags: ['a', 'b'], enabled: true }
+    }
+  ];
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function tokenize(path) {
+    var tokens = [];
+    var i = 0;
+    if (path.charAt(0) !== '$') throw new Error('路径必须以 $ 开头');
+    i = 1;
+    function readKey() {
+      var start = i;
+      while (i < path.length && path.charAt(i) !== '.' && path.charAt(i) !== '[' && path.charAt(i) !== ']') i++;
+      return path.slice(start, i).trim();
+    }
+    while (i < path.length) {
+      var c = path.charAt(i);
+      if (c === '.') {
+        if (path.charAt(i + 1) === '.') {
+          i += 2;
+          var rk = readKey();
+          if (!rk) throw new Error('.. 后缺少属性名');
+          tokens.push({ t: 'recursive', k: rk });
+        } else if (path.charAt(i + 1) === '*') {
+          i += 2;
+          tokens.push({ t: 'wildcard' });
+        } else {
+          i += 1;
+          var k = readKey();
+          if (!k) throw new Error('. 后缺少属性名');
+          tokens.push({ t: 'key', k: k });
+        }
+      } else if (c === '[') {
+        i += 1;
+        var j = path.indexOf(']', i);
+        if (j === -1) throw new Error('缺少 ]');
+        var inner = path.slice(i, j).trim();
+        i = j + 1;
+        if (inner === '') throw new Error('[] 内不能为空');
+        if (inner === '*') tokens.push({ t: 'wildcard' });
+        else if (/^-?\d+$/.test(inner)) tokens.push({ t: 'index', k: parseInt(inner, 10) });
+        else {
+          var m = inner.match(/^(['"])([\s\S]*)\1$/);
+          tokens.push({ t: 'key', k: m ? m[2] : inner });
+        }
+      } else if (c === '*') {
+        i += 1;
+        tokens.push({ t: 'wildcard' });
+      } else {
+        throw new Error('无法识别的字符：' + c);
+      }
+    }
+    return tokens;
+  }
+
+  function collectByKey(node, key, out) {
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(function (item) { collectByKey(item, key, out); });
+    } else {
+      Object.keys(node).forEach(function (k) {
+        if (k === key) out.push(node[k]);
+        collectByKey(node[k], key, out);
+      });
+    }
+  }
+
+  function apply(values, token) {
+    var out = [];
+    values.forEach(function (v) {
+      if (token.t === 'key') {
+        if (v !== null && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, token.k)) out.push(v[token.k]);
+      } else if (token.t === 'index') {
+        if (Array.isArray(v)) {
+          var idx = token.k < 0 ? v.length + token.k : token.k;
+          if (idx >= 0 && idx < v.length) out.push(v[idx]);
+        } else if (v !== null && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, String(token.k))) {
+          out.push(v[String(token.k)]);
+        }
+      } else if (token.t === 'wildcard') {
+        if (Array.isArray(v)) out = out.concat(v);
+        else if (v !== null && typeof v === 'object') {
+          Object.keys(v).forEach(function (k) { out.push(v[k]); });
+        }
+      } else if (token.t === 'recursive') {
+        collectByKey(v, token.k, out);
+      }
+    });
+    return out;
+  }
+
+  function runQuery() {
+    var text = input.value;
+    var path = $('path').value.trim();
+    $('meta').textContent = text.length.toLocaleString('en-US') + ' 字符';
+
+    var data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      resultEl.className = '';
+      resultEl.textContent = 'JSON 解析失败：' + e.message;
+      $('resultBox').classList.add('error');
+      $('resMeta').textContent = '—';
+      setStatus('JSON 解析失败：' + e.message, 'error');
+      lastResult = '';
+      return;
+    }
+
+    var tokens;
+    try {
+      tokens = tokenize(path);
+    } catch (e) {
+      resultEl.className = '';
+      resultEl.textContent = '路径无效：' + e.message;
+      $('resultBox').classList.add('error');
+      $('resMeta').textContent = '—';
+      setStatus('路径无效：' + e.message, 'error');
+      lastResult = '';
+      return;
+    }
+
+    var values = [data];
+    for (var i = 0; i < tokens.length && values.length; i++) {
+      values = apply(values, tokens[i]);
+    }
+
+    var shown = values.length === 1 ? values[0] : values;
+    lastResult = JSON.stringify(shown, null, 2);
+    resultEl.className = '';
+    resultEl.textContent = lastResult;
+    $('resultBox').classList.remove('error');
+    $('resMeta').textContent = values.length + ' 项';
+    setStatus('查询完成 · ' + values.length + ' 个结果', values.length > 0 ? 'ok' : 'idle');
+  }
+
+  function loadSample(index) {
+    var s = samples[index];
+    if (!s) return;
+    input.value = JSON.stringify(s.json, null, 2);
+    $('path').value = s.path;
+    $('sampleSelect').value = String(index);
+    $('meta').textContent = input.value.length.toLocaleString('en-US') + ' 字符';
+    runQuery();
+    Toast.info('已载入示例：' + s.name);
+  }
+
+  samples.forEach(function (s, idx) {
+    var btn = document.createElement('button');
+    btn.className = 'chip';
+    btn.type = 'button';
+    btn.textContent = s.name;
+    btn.addEventListener('click', function () { loadSample(idx); });
+    $('chips').appendChild(btn);
+  });
+  $('sampleSelect').addEventListener('change', function () {
+    if (this.value === '') return;
+    loadSample(parseInt(this.value, 10));
+  });
+
+  var queryTimer = null;
+  function scheduleRun() {
+    $('meta').textContent = input.value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(queryTimer);
+    queryTimer = setTimeout(runQuery, 150);
+  }
+  input.addEventListener('input', scheduleRun);
+  $('path').addEventListener('input', scheduleRun);
+  $('path').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); runQuery(); }
+  });
+  $('copyBtn').addEventListener('click', function () {
+    if (!lastResult) { Toast.info('没有可复制的结果'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(lastResult).then(function () { Toast.success('已复制'); },
+        function () { fallbackCopy(); });
+    } else {
+      fallbackCopy();
+    }
+  });
+  function fallbackCopy() {
+    var ta = document.createElement('textarea');
+    ta.value = lastResult;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); Toast.success('已复制'); }
+    catch (e) { Toast.error('复制失败'); }
+    document.body.removeChild(ta);
+  }
+  $('clearBtn').addEventListener('click', function () {
+    input.value = '';
+    $('path').value = '$';
+    $('sampleSelect').value = '';
+    lastResult = '';
+    resultEl.className = 'result-empty';
+    resultEl.textContent = '输入后自动查询';
+    $('resultBox').classList.remove('error');
+    $('meta').textContent = '0 字符';
+    $('resMeta').textContent = '—';
+    setStatus('已清空', 'idle');
+  });
+
+  input.value = JSON.stringify(samples[0].json, null, 2);
+  $('path').value = samples[0].path;
+  $('sampleSelect').value = '0';
+  $('meta').textContent = input.value.length.toLocaleString('en-US') + ' 字符';
+  runQuery();
+})();
+</script>
+</body>
+</html>

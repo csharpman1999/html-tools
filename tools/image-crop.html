@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图片裁剪 / 加水印 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  #file { display: none; }
+  .result-actions {
+    flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-top: 1px solid var(--border); background: var(--bg-soft);
+  }
+  .config-actions { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 2px 0 4px; }
+  .drop {
+    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+    padding: 12px; overflow: hidden; position: relative;
+  }
+  .drop.zone { cursor: pointer; }
+  .drop.zone:hover { background: var(--surface-2); }
+  .drop.dragover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+  .drop canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .drop-tip { text-align: center; color: var(--text-faint); font-size: 13px; line-height: 2; }
+  .drop-tip strong { display: block; color: var(--text-dim); font-size: 14px; font-weight: 500; }
+  .drop-tip span { display: block; }
+  .stage { flex: none; height: 46%; min-height: 180px; border-bottom: 1px solid var(--border); }
+  .edit-wrap { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; }
+  .group { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); padding: 10px 12px; margin-bottom: 10px; }
+  .group h3 { margin: 0 0 9px; font-size: 12px; font-weight: 600; color: var(--text-dim); }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 12px; }
+  .grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-dim); }
+  .grid input, .grid select {
+    height: 30px; width: 100%; padding: 0 8px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--bg); color: var(--text);
+    font-family: inherit; font-size: 12px; outline: none;
+  }
+  .grid input:focus, .grid select:focus { border-color: var(--accent); }
+  .grid input[type="color"] { padding: 2px; cursor: pointer; }
+  .grid input[type="range"] { height: 30px; padding: 0; accent-color: var(--accent); cursor: pointer; }
+  .nine { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 9px; }
+  .nine button {
+    height: 28px; border: 1px solid var(--border); border-radius: 4px;
+    background: var(--surface-2); color: var(--text-dim); font-size: 11px; cursor: pointer;
+  }
+  .nine button:hover { border-color: var(--accent); color: var(--accent); }
+  .inline-check { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px; cursor: pointer; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>图片裁剪 / 加水印</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<input type="file" id="file" accept="image/*">
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head">原图与设置 <span class="meta" id="srcMeta">未选择</span></div>
+    <div class="drop zone stage" id="drop">
+      <canvas id="srcCanvas" hidden></canvas>
+      <div class="drop-tip" id="srcTip">
+        <strong>拖入图片或点击选择</strong>
+        <span>JPG / PNG / WebP / GIF（取首帧）</span>
+        <span>也可以直接 Ctrl+V 粘贴</span>
+      </div>
+    </div>
+    <div class="edit-wrap" id="editWrap">
+      <div class="group">
+        <h3>裁剪区域（像素）</h3>
+        <div class="grid">
+          <label>X<input type="number" id="cx" min="0" value="0"></label>
+          <label>Y<input type="number" id="cy" min="0" value="0"></label>
+          <label>宽<input type="number" id="cw" min="1" value="0"></label>
+          <label>高<input type="number" id="ch" min="1" value="0"></label>
+        </div>
+        <div class="nine" id="cropPos">
+          <button type="button" data-pos="tl">左上</button><button type="button" data-pos="tc">上中</button><button type="button" data-pos="tr">右上</button>
+          <button type="button" data-pos="ml">左中</button><button type="button" data-pos="mc">正中</button><button type="button" data-pos="mr">右中</button>
+          <button type="button" data-pos="bl">左下</button><button type="button" data-pos="bc">下中</button><button type="button" data-pos="br">右下</button>
+        </div>
+      </div>
+      <div class="group">
+        <h3><label class="inline-check"><input type="checkbox" id="wmOn"> 启用水印</label></h3>
+        <div class="grid">
+          <label>水印文字<input type="text" id="wmText" value="样例水印"></label>
+          <label>位置
+            <select id="wmPos">
+              <option value="tl">左上</option><option value="tc">上中</option><option value="tr">右上</option>
+              <option value="ml">左中</option><option value="mc" selected>正中</option><option value="mr">右中</option>
+              <option value="bl">左下</option><option value="bc">下中</option><option value="br">右下</option>
+            </select>
+          </label>
+          <label>字体大小<input type="number" id="wmSize" min="6" max="400" value="36"></label>
+          <label>颜色<input type="color" id="wmColor" value="#ffffff"></label>
+          <label>透明度<input type="range" id="wmAlpha" min="0" max="100" value="60"></label>
+          <label>旋转角度<input type="number" id="wmRotate" min="-180" max="180" value="0"></label>
+          <label>边距<input type="number" id="wmMargin" min="0" max="500" value="20"></label>
+        </div>
+      </div>
+      <div class="config-actions">
+        <button class="btn danger" id="resetBtn" type="button">重置</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head">结果预览 <span class="meta" id="outMeta">—</span></div>
+    <div class="drop">
+      <canvas id="outCanvas" hidden></canvas>
+      <div class="drop-tip" id="outTip"><strong>等待图片</strong><span>在左侧拖入或选择图片，调整设置即时生效</span></div>
+    </div>
+    <div class="result-actions">
+      <button class="btn primary" id="downBtn" type="button" disabled>下载 PNG</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>全部在本地处理，图片不会上传</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var srcCanvas = $('srcCanvas');
+  var outCanvas = $('outCanvas');
+  var state = { img: null, file: null, blob: null, w: 0, h: 0 };
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+  function fmtSize(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+  function num(id, dft) {
+    var v = parseInt($(id).value, 10);
+    return isFinite(v) ? v : dft;
+  }
+  function readCrop() {
+    var W = state.w || 1, H = state.h || 1;
+    var x = Math.max(0, Math.min(num('cx', 0), W - 1));
+    var y = Math.max(0, Math.min(num('cy', 0), H - 1));
+    var w = num('cw', W - x);
+    if (w < 1) w = W - x;
+    w = Math.max(1, Math.min(w, W - x));
+    var h = num('ch', H - y);
+    if (h < 1) h = H - y;
+    h = Math.max(1, Math.min(h, H - y));
+    return { x: x, y: y, w: w, h: h };
+  }
+  function drawSource() {
+    if (!state.img) return;
+    var W = state.w, H = state.h;
+    srcCanvas.width = W;
+    srcCanvas.height = H;
+    var g = srcCanvas.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    g.drawImage(state.img, 0, 0);
+    var cr = readCrop();
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillRect(0, 0, W, cr.y);
+    g.fillRect(0, cr.y + cr.h, W, H - cr.y - cr.h);
+    g.fillRect(0, cr.y, cr.x, cr.h);
+    g.fillRect(cr.x + cr.w, cr.y, W - cr.x - cr.w, cr.h);
+    g.strokeStyle = '#4c8dff';
+    g.lineWidth = Math.max(1, Math.round(Math.min(W, H) / 320));
+    g.strokeRect(cr.x, cr.y, cr.w, cr.h);
+  }
+  function loadFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { Toast.error('不是图片文件', file.type || '未知类型'); return; }
+    var reader = new FileReader();
+    reader.onerror = function () { Toast.error('读取失败', '无法读取该文件'); };
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        state.img = img;
+        state.file = file;
+        state.w = img.naturalWidth;
+        state.h = img.naturalHeight;
+        $('cx').value = 0;
+        $('cy').value = 0;
+        $('cw').value = state.w;
+        $('ch').value = state.h;
+        srcCanvas.hidden = false;
+        $('srcTip').hidden = true;
+        $('srcMeta').textContent = state.w + ' × ' + state.h + ' · ' + fmtSize(file.size);
+        drawSource();
+        setStatus('已载入 ' + state.w + ' × ' + state.h + '，默认裁剪整图', 'idle');
+        apply();
+      };
+      img.onerror = function () { Toast.error('解码失败', '该格式可能不被浏览器支持'); };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+  function apply() {
+    if (!state.img) return;
+    var cr = readCrop();
+    outCanvas.width = cr.w;
+    outCanvas.height = cr.h;
+    var g = outCanvas.getContext('2d');
+    g.clearRect(0, 0, cr.w, cr.h);
+    g.drawImage(state.img, cr.x, cr.y, cr.w, cr.h, 0, 0, cr.w, cr.h);
+    if ($('wmOn').checked) {
+      var text = $('wmText').value;
+      if (text) {
+        var size = Math.max(6, Math.min(400, num('wmSize', 36)));
+        var color = $('wmColor').value;
+        var alpha = parseInt($('wmAlpha').value, 10) / 100;
+        var angle = num('wmRotate', 0) * Math.PI / 180;
+        var margin = Math.max(0, num('wmMargin', 20));
+        var pos = $('wmPos').value;
+        var vy = pos.charAt(0), hx = pos.charAt(1);
+        var ax = hx === 'l' ? margin : (hx === 'r' ? cr.w - margin : cr.w / 2);
+        var ay = vy === 't' ? margin : (vy === 'b' ? cr.h - margin : cr.h / 2);
+        g.save();
+        g.globalAlpha = isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 0.6;
+        g.fillStyle = color;
+        g.font = 'bold ' + size + 'px sans-serif';
+        g.translate(ax, ay);
+        g.rotate(angle);
+        g.textAlign = hx === 'l' ? 'left' : (hx === 'r' ? 'right' : 'center');
+        g.textBaseline = vy === 't' ? 'top' : (vy === 'b' ? 'bottom' : 'middle');
+        g.fillText(text, 0, 0);
+        g.restore();
+      }
+    }
+    outCanvas.hidden = false;
+    $('outTip').hidden = true;
+    $('downBtn').disabled = false;
+    $('outMeta').textContent = cr.w + ' × ' + cr.h;
+    setStatus('生成中…', 'idle');
+    outCanvas.toBlob(function (b) {
+      if (!b) { setStatus('浏览器不支持 PNG 导出', 'error'); return; }
+      state.blob = b;
+      $('outMeta').textContent = cr.w + ' × ' + cr.h + ' · ' + fmtSize(b.size);
+      setStatus('已应用 · ' + cr.w + ' × ' + cr.h + ' · ' + fmtSize(b.size), 'ok');
+    }, 'image/png');
+  }
+  function reset() {
+    state.img = null; state.file = null; state.blob = null;
+    srcCanvas.hidden = true;
+    outCanvas.hidden = true;
+    srcCanvas.width = 1; srcCanvas.height = 1;
+    outCanvas.width = 1; outCanvas.height = 1;
+    $('srcTip').hidden = false;
+    $('outTip').hidden = false;
+    $('srcMeta').textContent = '未选择';
+    $('outMeta').textContent = '—';
+    $('cx').value = 0; $('cy').value = 0; $('cw').value = 0; $('ch').value = 0;
+    $('wmOn').checked = false;
+    $('wmText').value = '样例水印';
+    $('wmPos').value = 'mc';
+    $('wmSize').value = 36;
+    $('wmColor').value = '#ffffff';
+    $('wmAlpha').value = 60;
+    $('wmRotate').value = 0;
+    $('wmMargin').value = 20;
+    $('downBtn').disabled = true;
+    setStatus('已重置', 'idle');
+  }
+
+  $('drop').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function () {
+    loadFile(this.files && this.files[0]);
+    this.value = '';
+  });
+  ['dragover', 'dragenter'].forEach(function (ev) {
+    $('drop').addEventListener(ev, function (e) {
+      e.preventDefault();
+      $('drop').classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    $('drop').addEventListener(ev, function (e) {
+      e.preventDefault();
+      $('drop').classList.remove('dragover');
+    });
+  });
+  $('drop').addEventListener('drop', function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+  document.addEventListener('paste', function (e) {
+    var items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type && /^image\//.test(items[i].type)) {
+        loadFile(items[i].getAsFile());
+        e.preventDefault();
+        return;
+      }
+    }
+  });
+
+  var autoTimer = null;
+  function autoApply() {
+    if (!state.img) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(apply, 80);
+  }
+  function cropChanged() {
+    drawSource();
+    autoApply();
+  }
+  ['cx', 'cy', 'cw', 'ch'].forEach(function (id) {
+    $(id).addEventListener('input', cropChanged);
+  });
+  ['wmOn', 'wmPos', 'wmColor'].forEach(function (id) {
+    $(id).addEventListener('change', autoApply);
+  });
+  ['wmText', 'wmSize', 'wmAlpha', 'wmRotate', 'wmMargin'].forEach(function (id) {
+    $(id).addEventListener('input', autoApply);
+  });
+  $('cropPos').addEventListener('click', function (e) {
+    var btn = e.target;
+    if (!btn || !btn.getAttribute) return;
+    var pos = btn.getAttribute('data-pos');
+    if (!pos || !state.img) return;
+    var cr = readCrop();
+    var vy = pos.charAt(0), hx = pos.charAt(1);
+    $('cx').value = hx === 'l' ? 0 : (hx === 'r' ? state.w - cr.w : Math.round((state.w - cr.w) / 2));
+    $('cy').value = vy === 't' ? 0 : (vy === 'b' ? state.h - cr.h : Math.round((state.h - cr.h) / 2));
+    cropChanged();
+  });
+
+
+  $('downBtn').addEventListener('click', function () {
+    if (!state.blob) { Toast.info('还没有可下载的结果'); return; }
+    var name = (state.file.name || 'image').replace(/\.[^.]+$/, '') + '-crop.png';
+    var url = URL.createObjectURL(state.blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    Toast.success('已下载 ' + fmtSize(state.blob.size));
+  });
+  $('resetBtn').addEventListener('click', reset);
+})();
+</script>
+</body>
+</html>

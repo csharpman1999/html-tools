@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图片压缩 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .cfg-bar, .result-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 14px; background: var(--bg-soft); flex: none; }
+  .cfg-bar { border-bottom: 1px solid var(--border); }
+  .result-bar { border-top: 1px solid var(--border); }
+  .cfg-bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 12px; }
+  .cfg-bar input[type="number"] {
+    height: 32px; padding: 0 8px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 13px; outline: none;
+  }
+  .cfg-bar input[type="number"]:focus { border-color: var(--accent); }
+  .cfg-bar input[type="number"]:disabled { opacity: 0.45; }
+  .cfg-bar input[type="range"] {
+    width: 96px; height: 4px; margin: 0; accent-color: var(--accent); cursor: pointer;
+  }
+  .cfg-bar input[type="file"] { display: none; }
+  .cfg-bar .file-label {
+    display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+    border: 1px dashed var(--border-strong); border-radius: var(--radius-sm);
+    color: var(--text-dim); font-size: 13px; cursor: pointer;
+  }
+  .cfg-bar .file-label:hover { color: var(--text); border-color: var(--accent); }
+  .cfg-bar .qval { min-width: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .drop {
+    flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+    padding: 16px; overflow: hidden; position: relative;
+  }
+  .drop.zone { cursor: pointer; }
+  .drop.zone:hover { background: var(--surface-2); }
+  .drop.dragover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+  .drop img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+
+  .drop-tip { text-align: center; color: var(--text-faint); font-size: 13px; line-height: 2; }
+  .drop-tip strong { display: block; color: var(--text-dim); font-size: 14px; font-weight: 500; }
+  .drop-tip span { display: block; }
+
+  .flip { animation: flip 0.25s ease; }
+  @keyframes flip { from { opacity: 0.3; } to { opacity: 1; } }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>图片压缩</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head">原图 <span class="meta" id="srcMeta">未选择</span></div>
+    <div class="cfg-bar">
+      <label class="file-label" for="file">选择图片</label>
+      <input type="file" id="file" accept="image/*">
+      <label>格式
+        <select id="fmt">
+          <option value="image/jpeg" selected>JPEG</option>
+          <option value="image/webp">WebP</option>
+          <option value="image/png">PNG（无损）</option>
+        </select>
+      </label>
+      <label>质量
+        <input type="range" id="quality" min="5" max="100" value="80">
+        <span class="qval" id="qualityVal">80</span>
+      </label>
+      <label>目标
+        <input type="number" id="target" placeholder="自动" min="1" max="20000" style="width: 72px">
+        <span>KB</span>
+      </label>
+      <label>宽
+        <input type="number" id="w" min="1" max="10000" style="width: 68px">
+      </label>
+      <label>高
+        <input type="number" id="h" min="1" max="10000" style="width: 68px">
+      </label>
+      <label><input type="checkbox" id="lock" checked> 锁定比例</label>
+      <div class="spacer"></div>
+      <button class="btn danger" id="resetBtn" type="button">重置</button>
+    </div>
+    <div class="drop zone" id="drop">
+      <img id="srcImg" alt="" hidden>
+      <div class="drop-tip" id="srcTip">
+        <strong>拖入图片或点击选择</strong>
+        <span>支持 JPG / PNG / WebP / GIF（取首帧）</span>
+        <span>也可以直接 Ctrl+V 粘贴</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head">压缩结果 <span class="meta" id="outMeta">—</span></div>
+    <div class="drop">
+      <img id="outImg" alt="" hidden>
+      <div class="drop-tip" id="outTip"><strong>等待图片</strong><span>选择图片后自动压缩</span></div>
+    </div>
+    <div class="result-bar">
+      <button class="btn primary" id="downBtn" type="button" disabled>下载</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="hint">全部在本地处理，图片不会上传</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var canvas = document.createElement('canvas');
+  var ctx = canvas.getContext('2d');
+
+  var state = { img: null, file: null, blob: null, outUrl: null, w: 0, h: 0 };
+  var token = 0;
+  var timer = null;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function fmtSize(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+
+  function clampInt(v, min, max, dft) {
+    var n = parseInt(v, 10);
+    if (!isFinite(n) || n <= 0) return dft;
+    return n < min ? min : n > max ? max : n;
+  }
+
+  function mimeOf() { return $('fmt').value; }
+
+  function extOf(mime) {
+    return mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg';
+  }
+
+  function toBlob(mime, q) {
+    return new Promise(function (resolve) {
+      canvas.toBlob(function (b) { resolve(b); }, mime, q);
+    });
+  }
+
+  function hasAlpha(img) {
+    var c = document.createElement('canvas');
+    var w = Math.min(48, img.naturalWidth), h = Math.min(48, img.naturalHeight);
+    c.width = w; c.height = h;
+    var g = c.getContext('2d');
+    g.drawImage(img, 0, 0, w, h);
+    try {
+      var d = g.getImageData(0, 0, w, h).data;
+      for (var i = 3; i < d.length; i += 4) if (d[i] < 255) return true;
+    } catch (e) { return false; }
+    return false;
+  }
+
+  function sizeMeta(w, h, bytes) {
+    return w + ' × ' + h + ' · ' + fmtSize(bytes);
+  }
+
+  function loadFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) {
+      Toast.error('不是图片文件', file.type || '未知类型');
+      return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function () { Toast.error('读取失败', '无法读取该文件'); };
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        state.img = img;
+        state.file = file;
+        state.w = img.naturalWidth;
+        state.h = img.naturalHeight;
+        $('srcImg').src = reader.result;
+        $('srcImg').hidden = false;
+        $('srcTip').hidden = true;
+        $('srcMeta').textContent = sizeMeta(state.w, state.h, file.size);
+
+        $('w').value = state.w;
+        $('h').value = state.h;
+
+        var alpha = /png|webp|gif/i.test(file.type) && hasAlpha(img);
+        $('fmt').value = alpha ? 'image/webp' : (/webp/i.test(file.type) ? 'image/webp' : 'image/jpeg');
+
+        syncControls();
+        render();
+      };
+      img.onerror = function () { Toast.error('解压失败', '该格式可能不被浏览器支持'); };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function syncControls() {
+    var lossless = mimeOf() === 'image/png';
+    $('quality').disabled = lossless;
+    $('target').disabled = lossless;
+    $('qualityVal').textContent = $('quality').value;
+  }
+
+  function fitTarget(mime, targetBytes) {
+    return toBlob(mime, 0.92).then(function (b0) {
+      if (b0.size <= targetBytes) return { blob: b0, q: 0.92 };
+      var lo = 0.04, hi = 0.92, best = null, i = 0;
+      function iter() {
+        if (i++ >= 7) return Promise.resolve(best);
+        var q = (lo + hi) / 2;
+        return toBlob(mime, q).then(function (b) {
+          if (b.size <= targetBytes) { best = { blob: b, q: q }; lo = q; }
+          else hi = q;
+          return iter();
+        });
+      }
+      return iter().then(function (r) {
+        if (r) return r;
+        return toBlob(mime, 0.04).then(function (b) { return { blob: b, q: 0.04, missed: true }; });
+      });
+    });
+  }
+
+  function render() {
+    if (!state.img) return;
+    var myToken = ++token;
+    var w = clampInt($('w').value, 1, 10000, state.w);
+    var h = clampInt($('h').value, 1, 10000, state.h);
+    var mime = mimeOf();
+    var q = parseInt($('quality').value, 10) / 100;
+    var targetKb = parseInt($('target').value, 10);
+
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    if (mime === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(state.img, 0, 0, w, h);
+
+    setStatus('压缩中…', 'idle');
+
+    var job = (mime !== 'image/png' && isFinite(targetKb) && targetKb > 0)
+      ? fitTarget(mime, targetKb * 1024)
+      : toBlob(mime, q).then(function (b) { return { blob: b, q: q }; });
+
+    job.then(function (res) {
+      if (myToken !== token) return;
+      if (!res.blob) {
+        setStatus('浏览器不支持该格式', 'error');
+        Toast.error('编码失败', '当前浏览器可能不支持 ' + mime);
+        return;
+      }
+      state.blob = res.blob;
+      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+      state.outUrl = URL.createObjectURL(res.blob);
+      $('outImg').src = state.outUrl;
+      $('outImg').hidden = false;
+      $('outTip').hidden = true;
+      $('downBtn').disabled = false;
+
+      var outMeta = sizeMeta(w, h, res.blob.size);
+      if (res.q !== undefined && Math.abs(res.q - q) > 0.001 && !res.missed) {
+        outMeta += ' · q' + Math.round(res.q * 100);
+      }
+      $('outMeta').textContent = outMeta;
+
+      var diff = res.blob.size - state.file.size;
+      var pct = state.file.size ? Math.round(Math.abs(diff) / state.file.size * 100) : 0;
+      var tag = diff <= 0 ? '减少 ' + pct + '%' : '增大 ' + pct + '%';
+      var text = '已压缩 · ' + state.w + '×' + state.h + ' → ' + w + '×' + h +
+        ' · ' + fmtSize(state.file.size) + ' → ' + fmtSize(res.blob.size) + '（' + tag + '）';
+      setStatus(text, diff <= 0 ? 'ok' : 'error');
+      if (res.missed) {
+        Toast.error('未达到目标体积', '已用最低质量 ' + fmtSize(res.blob.size) + '，可再缩小尺寸');
+      }
+    });
+  }
+
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(render, 140);
+  }
+
+  function syncRatio(changed) {
+    if (!$('lock').checked || !state.img) return;
+    var ratio = state.w / state.h;
+    if (changed === 'w') {
+      var w = parseInt($('w').value, 10);
+      if (w > 0) $('h').value = Math.max(1, Math.round(w / ratio));
+    } else {
+      var h = parseInt($('h').value, 10);
+      if (h > 0) $('w').value = Math.max(1, Math.round(h * ratio));
+    }
+  }
+
+  $('drop').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function () {
+    loadFile(this.files && this.files[0]);
+    this.value = '';
+  });
+
+  ['dragover', 'dragenter'].forEach(function (ev) {
+    $('drop').addEventListener(ev, function (e) {
+      e.preventDefault();
+      $('drop').classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    $('drop').addEventListener(ev, function (e) {
+      e.preventDefault();
+      $('drop').classList.remove('dragover');
+    });
+  });
+  $('drop').addEventListener('drop', function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+
+  document.addEventListener('paste', function (e) {
+    var items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type && /^image\//.test(items[i].type)) {
+        loadFile(items[i].getAsFile());
+        e.preventDefault();
+        return;
+      }
+    }
+  });
+
+  $('fmt').addEventListener('change', function () { syncControls(); schedule(); });
+  $('quality').addEventListener('input', function () {
+    $('qualityVal').textContent = this.value;
+    schedule();
+  });
+  ['w', 'h', 'target'].forEach(function (id) {
+    $(id).addEventListener('input', function () {
+      if (id !== 'target') syncRatio(id);
+      schedule();
+    });
+  });
+  $('lock').addEventListener('change', function () { if (this.checked) syncRatio('w'); });
+
+  $('downBtn').addEventListener('click', function () {
+    if (!state.blob) { Toast.info('还没有可下载的结果'); return; }
+    var name = (state.file.name || 'image').replace(/\.[^.]+$/, '');
+    var url = URL.createObjectURL(state.blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name + '-min' + extOf(mimeOf());
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    Toast.success('已下载 ' + fmtSize(state.blob.size));
+  });
+
+  $('resetBtn').addEventListener('click', function () {
+    state.img = null; state.file = null; state.blob = null;
+    if (state.outUrl) { URL.revokeObjectURL(state.outUrl); state.outUrl = null; }
+    $('srcImg').hidden = true; $('srcImg').removeAttribute('src');
+    $('outImg').hidden = true; $('outImg').removeAttribute('src');
+    $('srcTip').hidden = false; $('outTip').hidden = false;
+    $('srcMeta').textContent = '未选择';
+    $('outMeta').textContent = '—';
+    $('w').value = ''; $('h').value = ''; $('target').value = '';
+    $('quality').value = 80; $('qualityVal').textContent = '80';
+    $('fmt').value = 'image/jpeg';
+    $('downBtn').disabled = true;
+    syncControls();
+    setStatus('已重置', 'idle');
+  });
+
+  syncControls();
+})();
+</script>
+</body>
+</html>

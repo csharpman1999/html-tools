@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IP 子网计算 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; height: 28px; padding: 0 10px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-dim); font-size: 12px; cursor: pointer;
+  }
+  .chip:hover { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .ip-input { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+  .ip-input input { flex: 1; min-width: 220px; font-family: var(--font-mono); font-size: 15px; }
+  .result-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .item { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+  .item .k { color: var(--text-dim); font-size: 12px; }
+  .item .v { margin-top: 4px; font-family: var(--font-mono); font-size: 14px; word-break: break-all; }
+  .binary { font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); word-break: break-all; line-height: 1.8; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>IP 子网计算</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>输入</span><span class="meta" id="meta">IPv4</span></div>
+    <div class="cfg-bar">
+      <button class="btn" id="sampleBtn" type="button">示例</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+    <div class="tool-wrap" style="flex:1; min-height:0">
+      <div class="inner" style="max-width:none">
+        <div class="ip-input">
+          <input type="text" class="inp" id="cidr" placeholder="192.168.1.10/24" spellcheck="false">
+        </div>
+
+        <div class="card" style="padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)">
+          <h3 style="margin:0 0 10px;font-size:13px;color:var(--text-dim);font-weight:500">常见掩码速查</h3>
+          <div class="chips" id="masks" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+        </div>
+
+        <div style="margin-top:14px;font-size:13px;color:var(--text-dim);line-height:2">
+          支持 <code>IP/位数</code>（如 <code>10.0.0.1/8</code>）或 <code>IP 子网掩码</code>（如 <code>10.0.0.1 255.255.255.0</code>）。<br>
+          全部为本地计算，不发起网络请求。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head"><span>计算结果</span><span class="meta" id="resMeta">—</span></div>
+    <div class="tool-wrap" style="flex:1; min-height:0">
+      <div class="inner" style="max-width:none">
+        <div class="result-grid" id="results">
+          <div style="color:var(--text-faint);font-size:13px">输入 CIDR 后点击「计算」</div>
+        </div>
+        <div id="binaryBox" style="margin-top:14px;display:none">
+          <h3 style="margin:0 0 6px;font-size:13px;color:var(--text-dim);font-weight:500">二进制</h3>
+          <div class="binary" id="binary"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>IPv4 子网计算</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function ipToNum(ip) {
+    var p = ip.trim().split('.');
+    if (p.length !== 4) throw new Error('IP 必须是 4 段');
+    var n = 0;
+    for (var i = 0; i < 4; i++) {
+      var v = Number(p[i]);
+      if (!/^\d+$/.test(p[i]) || v < 0 || v > 255) throw new Error('IP 段无效：' + p[i]);
+      n = n * 256 + v;
+    }
+    return n >>> 0;
+  }
+
+  function numToIp(n) {
+    return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+  }
+
+  function prefixFromMask(mask) {
+    var n = ipToNum(mask);
+    var bits = 0;
+    while (bits < 32 && (n & (0x80000000 >>> bits))) bits++;
+    // 校验掩码连续性
+    var expected = bits === 0 ? 0 : (0xFFFFFFFF << (32 - bits)) >>> 0;
+    if ((n >>> 0) !== expected) throw new Error('子网掩码不连续：' + mask);
+    return bits;
+  }
+
+  function maskFromPrefix(bits) {
+    if (bits === 0) return 0;
+    return (0xFFFFFFFF << (32 - bits)) >>> 0;
+  }
+
+  function bin8(n) { return n.toString(2).padStart(8, '0'); }
+
+  function calculate() {
+    var input = $('cidr').value.trim();
+    if (!input) { setStatus('请输入 IP 与掩码', 'error'); Toast.error('请输入 IP 与掩码'); return; }
+
+    var ipStr, bits;
+    var parts = input.split(/\s+/);
+    if (parts.length === 2 && parts[1].indexOf('.') !== -1) {
+      ipStr = parts[0];
+      bits = prefixFromMask(parts[1]);
+    } else {
+      var slash = input.split('/');
+      if (slash.length !== 2) { setStatus('格式应为 IP/位数', 'error'); Toast.error('格式应为 IP/位数'); return; }
+      ipStr = slash[0];
+      bits = parseInt(slash[1], 10);
+      if (isNaN(bits) || bits < 0 || bits > 32) { setStatus('掩码位数应为 0-32', 'error'); Toast.error('掩码位数应为 0-32'); return; }
+    }
+
+    var ip;
+    try { ip = ipToNum(ipStr); }
+    catch (e) { setStatus(e.message, 'error'); Toast.error(e.message); return; }
+
+    var mask = maskFromPrefix(bits);
+    var network = (ip & mask) >>> 0;
+    var wildcard = (~mask) >>> 0;
+    var broadcast = (network | wildcard) >>> 0;
+    var total = Math.pow(2, 32 - bits);
+    var hosts = bits === 31 ? 2 : bits === 32 ? 1 : Math.max(0, total - 2);
+    var first = bits >= 31 ? network : (network + 1) >>> 0;
+    var last = bits >= 31 ? broadcast : (broadcast - 1) >>> 0;
+
+    var cls = '—';
+    var b0 = (ip >>> 24) & 255;
+    if (b0 < 128) cls = 'A 类';
+    else if (b0 < 192) cls = 'B 类';
+    else if (b0 < 224) cls = 'C 类';
+    else if (b0 < 240) cls = 'D 类（组播）';
+    else cls = 'E 类（保留）';
+
+    var priv = '公网';
+    if (b0 === 10) priv = '私有（RFC1918）';
+    else if (b0 === 172 && ((ip >>> 16) & 255) >= 16 && ((ip >>> 16) & 255) <= 31) priv = '私有（RFC1918）';
+    else if (b0 === 192 && ((ip >>> 16) & 255) === 168) priv = '私有（RFC1918）';
+    else if (b0 === 169 && ((ip >>> 16) & 255) === 254) priv = '链路本地';
+    else if (b0 === 127) priv = '回环地址';
+    else if (b0 === 0) priv = '本网络';
+
+    var items = [
+      ['输入 IP', ipStr],
+      ['CIDR', numToIp(network) + '/' + bits],
+      ['子网掩码', numToIp(mask)],
+      ['反掩码（Wildcard）', numToIp(wildcard)],
+      ['网络地址', numToIp(network)],
+      ['广播地址', numToIp(broadcast)],
+      ['首个可用主机', numToIp(first)],
+      ['最后可用主机', numToIp(last)],
+      ['可用主机数', hosts.toLocaleString('en-US')],
+      ['地址总数', total.toLocaleString('en-US')],
+      ['IP 类别', cls],
+      ['地址类型', priv]
+    ];
+
+    $('results').textContent = '';
+    items.forEach(function (it) {
+      var box = document.createElement('div');
+      box.className = 'item';
+      var k = document.createElement('div');
+      k.className = 'k';
+      k.textContent = it[0];
+      var v = document.createElement('div');
+      v.className = 'v';
+      v.textContent = it[1];
+      box.appendChild(k);
+      box.appendChild(v);
+      $('results').appendChild(box);
+    });
+
+    $('binary').textContent =
+      'IP       ' + [bin8((ip >>> 24) & 255), bin8((ip >>> 16) & 255), bin8((ip >>> 8) & 255), bin8(ip & 255)].join('.') + '\n' +
+      'Mask     ' + [bin8((mask >>> 24) & 255), bin8((mask >>> 16) & 255), bin8((mask >>> 8) & 255), bin8(mask & 255)].join('.') + '\n' +
+      'Network  ' + [bin8((network >>> 24) & 255), bin8((network >>> 16) & 255), bin8((network >>> 8) & 255), bin8(network & 255)].join('.');
+    $('binaryBox').style.display = 'block';
+
+    $('resMeta').textContent = '/' + bits;
+    setStatus('计算完成 · ' + numToIp(network) + '/' + bits, 'ok');
+  }
+
+  var COMMON = [8, 16, 24, 25, 26, 27, 28, 29, 30, 31, 32];
+  COMMON.forEach(function (bits) {
+    var btn = document.createElement('button');
+    btn.className = 'chip';
+    btn.type = 'button';
+    btn.textContent = '/' + bits + '  ' + numToIp(maskFromPrefix(bits));
+    btn.addEventListener('click', function () {
+      var input = $('cidr').value.trim();
+      var ip = input.split('/')[0].split(/\s+/)[0];
+      $('cidr').value = (ip || '192.168.1.1') + '/' + bits;
+      calculate();
+    });
+    $('masks').appendChild(btn);
+  });
+
+  var calcTimer = null;
+  $('cidr').addEventListener('input', function () {
+    clearTimeout(calcTimer);
+    calcTimer = setTimeout(calculate, 150);
+  });
+  $('sampleBtn').addEventListener('click', function () {
+    $('cidr').value = '192.168.1.10/24';
+    calculate();
+  });
+  $('clearBtn').addEventListener('click', function () {
+    $('cidr').value = '';
+    $('results').innerHTML = '<div style="color:var(--text-faint);font-size:13px">输入 CIDR 后点击「计算」</div>';
+    $('binaryBox').style.display = 'none';
+    $('resMeta').textContent = '—';
+    setStatus('已清空', 'idle');
+  });
+  $('cidr').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); calculate(); }
+  });
+})();
+</script>
+</body>
+</html>

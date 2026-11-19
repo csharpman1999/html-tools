@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正则速查 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .toolbar input[type="search"] { width: 300px; max-width: 60vw; }
+  .toolbar .count { color: var(--text-dim); font-size: 12px; }
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chip {
+    display: inline-flex; align-items: center; height: 28px; padding: 0 11px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-dim); font-size: 12px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--text); }
+  .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .test-panel { padding: 13px 15px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); margin-bottom: 14px; }
+  .test-panel h3 { margin: 0 0 10px; font-size: 13px; color: var(--text-dim); font-weight: 500; }
+  .test-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .test-row input[type="text"] { font-family: var(--font-mono); }
+  .test-row .pattern { flex: 1; min-width: 200px; }
+  .test-row .flags { width: 120px; }
+  .test-panel textarea {
+    width: 100%; min-height: 72px; margin-top: 8px; padding: 9px 10px; resize: vertical;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 13px; outline: none;
+  }
+  .test-panel textarea:focus { border-color: var(--accent); }
+  .match-result { margin-top: 9px; font-size: 12px; font-family: var(--font-mono); }
+  .match-result.ok { color: var(--success); }
+  .match-result.bad { color: var(--danger); }
+  .match-result.muted { color: var(--text-dim); }
+  .match-list { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .match-list span { padding: 2px 8px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-family: var(--font-mono); font-size: 12px; }
+  .entry-list { display: flex; flex-direction: column; gap: 8px; }
+  .entry {
+    display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
+  }
+  .entry:hover { border-color: var(--border-strong); }
+  .entry .main { flex: 1; min-width: 0; }
+  .entry .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; }
+  .entry .syntax { font-family: var(--font-mono); font-size: 14px; font-weight: 600; color: var(--accent); word-break: break-all; }
+  .entry .cat { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text-faint); white-space: nowrap; }
+  .entry .desc { font-size: 13px; color: var(--text); margin-top: 4px; }
+  .entry .example { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: 4px; word-break: break-all; }
+  .entry .copy { flex: none; height: 28px; padding: 0 10px; font-size: 12px; }
+  .empty { padding: 40px; text-align: center; color: var(--text-faint); font-size: 13px; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>正则速查</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<div class="toolbar">
+  <div class="bar-inner">
+    <input type="search" id="search" placeholder="搜索语法 / 说明…" autocomplete="off" spellcheck="false">
+    <span class="count" id="count">—</span>
+    <div class="spacer"></div>
+    <span>点击「复制」复制语法</span>
+  </div>
+</div>
+
+<main class="tool-wrap">
+  <div class="inner">
+    <div class="test-panel">
+      <h3>正则测试（实时匹配，输入立即生效）</h3>
+      <div class="test-row">
+        <input type="text" class="pattern" id="pattern" placeholder="正则表达式，如 \d+" spellcheck="false" autocomplete="off">
+        <input type="text" class="flags" id="flags" placeholder="标志 gimsuy" spellcheck="false" autocomplete="off">
+      </div>
+      <textarea id="testText" placeholder="在这里输入测试字符串…" spellcheck="false">abc123 def 中文</textarea>
+      <div class="match-result muted" id="matchResult">输入正则表达式后显示匹配结果</div>
+      <div class="match-list" id="matchList"></div>
+    </div>
+    <div class="filter-bar" id="filters"></div>
+    <div class="entry-list" id="list"></div>
+  </div>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>共 0 条</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  var DATA = [
+    ['字符类','.','匹配除换行符外的任意单个字符','/a.c/ 匹配 abc'],
+    ['字符类','[abc]','字符集合，匹配其中任意一个字符','/[abc]/ 匹配 a、b 或 c'],
+    ['字符类','[^abc]','否定字符集合，匹配不在集合中的字符','/[^abc]/ 匹配 d'],
+    ['字符类','[a-z]','字符范围，匹配 a 到 z 之间的字符','/[a-z]+/ 匹配 abc'],
+    ['字符类','[^a-z]','否定范围','/[^a-z]/ 匹配 1'],
+    ['字符类','[a-zA-Z0-9]','组合范围，匹配字母或数字','/[a-zA-Z0-9]+/'],
+    ['字符类','[\\u4e00-\\u9fa5]','匹配常用汉字范围','/[\\u4e00-\\u9fa5]+/ 匹配 中文'],
+    ['字符类','[.]','在字符集合中，元字符按字面量匹配','/[.]/ 匹配小数点'],
+    ['预定义类','\\d','匹配一个数字，等价于 [0-9]','/\\d+/ 匹配 123'],
+    ['预定义类','\\D','匹配一个非数字','/\\D+/ 匹配 abc'],
+    ['预定义类','\\w','匹配单词字符 [A-Za-z0-9_]','/\\w+/ 匹配 a_1'],
+    ['预定义类','\\W','匹配非单词字符','/\\W/ 匹配空格'],
+    ['预定义类','\\s','匹配空白字符（空格、制表、换行等）','/\\s+/ 匹配空白'],
+    ['预定义类','\\S','匹配非空白字符','/\\S+/ 匹配 abc'],
+    ['预定义类','\\t','制表符 Tab','/a\\tb/'],
+    ['预定义类','\\n','换行符','/a\\nb/'],
+    ['预定义类','\\r','回车符','/a\\rb/'],
+    ['预定义类','\\f','换页符','/\\f/'],
+    ['预定义类','\\v','垂直制表符','/\\v/'],
+    ['预定义类','\\0','NUL 空字符','/\\0/'],
+    ['预定义类','\\xhh','两位十六进制数表示的字符','/\\x41/ 匹配 A'],
+    ['预定义类','\\uhhhh','四位十六进制数表示的 Unicode 码元','/\\u4e2d/ 匹配 中'],
+    ['预定义类','\\u{hhhh}','Unicode 码点表示，需启用 u 标志','/\\u{1F600}/u'],
+    ['预定义类','\\cX','控制字符，X 为 A-Z','/\\cA/'],
+    ['预定义类','\\p{...}','匹配 Unicode 属性，需启用 u 标志','/\\p{L}/u 匹配任意字母'],
+    ['预定义类','\\P{...}','Unicode 属性取反，需启用 u 标志','/\\P{L}/u 匹配非字母'],
+    ['量词','*','前一项出现 0 次或多次','/ab*/ 匹配 a、ab、abb'],
+    ['量词','+','前一项出现 1 次或多次','/ab+/ 匹配 ab、abb'],
+    ['量词','?','前一项出现 0 次或 1 次','/ab?/ 匹配 a 或 ab'],
+    ['量词','{n}','前一项恰好出现 n 次','/a{3}/ 匹配 aaa'],
+    ['量词','{n,}','前一项至少出现 n 次','/a{2,}/ 匹配 aa、aaa'],
+    ['量词','{n,m}','前一项出现 n 到 m 次','/a{2,4}/'],
+    ['量词','*?','惰性量词，尽可能少地匹配','/a*?/'],
+    ['量词','+?','惰性量词，至少一次但尽可能少','/a+?/'],
+    ['量词','??','惰性量词，0 次或 1 次但优先 0 次','/a??/'],
+    ['量词','{n,m}?','惰性区间量词','/a{2,4}?/'],
+    ['边界','^','匹配字符串开头，m 标志下匹配行首','/^abc/'],
+    ['边界','$','匹配字符串结尾，m 标志下匹配行尾','/abc$/'],
+    ['边界','\\b','单词边界','/\\bword\\b/'],
+    ['边界','\\B','非单词边界','/\\Bword/'],
+    ['分组与引用','(x)','捕获组，匹配并记住 x','/(\\d+)/'],
+    ['分组与引用','(?<name>x)','命名捕获组','/(?<year>\\d{4})/'],
+    ['分组与引用','(?:x)','非捕获组，只匹配不保存','/(?:ab)+/'],
+    ['分组与引用','x|y','或，匹配 x 或 y','/cat|dog/'],
+    ['分组与引用','\\1','反向引用第 1 个捕获组','/(\\d)\\1/ 匹配 11'],
+    ['分组与引用','\\k<name>','命名反向引用','/(?<x>a)\\k<x>/'],
+    ['断言','(?=y)','正向先行断言，后面必须是 y','/\\d+(?=元)/'],
+    ['断言','(?!y)','负向先行断言，后面不能是 y','/\\d+(?!元)/'],
+    ['断言','(?<=y)','正向后行断言，前面必须是 y','/(?<=¥)\\d+/'],
+    ['断言','(?<!y)','负向后行断言，前面不能是 y','/(?<!¥)\\d+/'],
+    ['标志','g','全局匹配，查找所有结果而非第一个','/a/g'],
+    ['标志','i','忽略大小写','/abc/i'],
+    ['标志','m','多行模式，改变 ^ 和 $ 的行为','/^b/m'],
+    ['标志','s','dotAll，使 . 也能匹配换行符','/a.b/s'],
+    ['标志','u','Unicode 模式，支持码点与属性转义','/\\p{L}/u'],
+    ['标志','y','粘性匹配，从 lastIndex 处开始匹配','/a/y'],
+    ['标志','d','生成匹配索引信息','/a/d']
+  ];
+
+  var cats = [];
+  DATA.forEach(function (row) { if (cats.indexOf(row[0]) === -1) cats.push(row[0]); });
+  var activeCat = 'all';
+  var keyword = '';
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); Toast.success('已复制'); }
+    catch (e) { Toast.error('复制失败'); }
+    document.body.removeChild(ta);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        Toast.success('已复制');
+      }, function () {
+        fallbackCopy(text);
+      });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function renderFilters() {
+    $('filters').textContent = '';
+    ['all'].concat(cats).forEach(function (cat) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (activeCat === cat ? ' active' : '');
+      b.textContent = cat === 'all' ? '全部' : cat;
+      b.addEventListener('click', function () {
+        activeCat = cat;
+        renderFilters();
+        render();
+      });
+      $('filters').appendChild(b);
+    });
+  }
+
+  function render() {
+    var kw = keyword.toLowerCase();
+    var shown = DATA.filter(function (row) {
+      if (activeCat !== 'all' && row[0] !== activeCat) return false;
+      if (!kw) return true;
+      return (row[0] + ' ' + row[1] + ' ' + row[2] + ' ' + row[3]).toLowerCase().indexOf(kw) !== -1;
+    });
+
+    $('list').textContent = '';
+    if (!shown.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '没有匹配的语法';
+      $('list').appendChild(empty);
+    }
+
+    shown.forEach(function (row) {
+      var item = document.createElement('div');
+      item.className = 'entry';
+
+      var main = document.createElement('div');
+      main.className = 'main';
+      var line = document.createElement('div');
+      line.className = 'line';
+      var syntax = document.createElement('span');
+      syntax.className = 'syntax';
+      syntax.textContent = row[1];
+      var cat = document.createElement('span');
+      cat.className = 'cat';
+      cat.textContent = row[0];
+      line.appendChild(syntax);
+      line.appendChild(cat);
+      var desc = document.createElement('div');
+      desc.className = 'desc';
+      desc.textContent = row[2];
+      var example = document.createElement('div');
+      example.className = 'example';
+      example.textContent = row[3];
+      main.appendChild(line);
+      main.appendChild(desc);
+      main.appendChild(example);
+
+      var copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn copy';
+      copy.textContent = '复制';
+      copy.addEventListener('click', function () { copyText(row[1]); });
+
+      item.appendChild(main);
+      item.appendChild(copy);
+      $('list').appendChild(item);
+    });
+
+    $('count').textContent = shown.length + ' / ' + DATA.length + ' 条';
+    setStatus('显示 ' + shown.length + ' / ' + DATA.length + ' 条', shown.length ? 'ok' : 'idle');
+  }
+
+  function runTest() {
+    var pattern = $('pattern').value;
+    var flags = $('flags').value.trim();
+    var text = $('testText').value;
+    var result = $('matchResult');
+    var list = $('matchList');
+    list.textContent = '';
+    result.className = 'match-result muted';
+
+    if (!pattern) {
+      result.textContent = '输入正则表达式后显示匹配结果';
+      return;
+    }
+
+    var re;
+    try {
+      re = new RegExp(pattern, flags);
+    } catch (e) {
+      result.className = 'match-result bad';
+      result.textContent = '无效正则：' + e.message;
+      return;
+    }
+
+    var matches = [];
+    try {
+      var m;
+      var guard = 0;
+      if (re.global || re.sticky) {
+        while ((m = re.exec(text)) !== null && guard < 200) {
+          matches.push(m[0]);
+          if (m[0] === '') re.lastIndex++;
+          guard++;
+        }
+      } else {
+        m = re.exec(text);
+        if (m) matches.push(m[0]);
+      }
+    } catch (e) {
+      result.className = 'match-result bad';
+      result.textContent = '匹配出错：' + e.message;
+      return;
+    }
+
+    if (!matches.length) {
+      result.className = 'match-result bad';
+      result.textContent = '无匹配';
+      return;
+    }
+
+    result.className = 'match-result ok';
+    result.textContent = '匹配成功 · 共 ' + matches.length + ' 处';
+    matches.slice(0, 40).forEach(function (value) {
+      var span = document.createElement('span');
+      span.textContent = value === '' ? '(空匹配)' : value;
+      list.appendChild(span);
+    });
+    if (matches.length > 40) {
+      var more = document.createElement('span');
+      more.textContent = '… 另有 ' + (matches.length - 40) + ' 处';
+      list.appendChild(more);
+    }
+  }
+
+  $('pattern').addEventListener('input', runTest);
+  $('flags').addEventListener('input', runTest);
+  $('testText').addEventListener('input', runTest);
+
+  $('search').addEventListener('input', function (e) {
+    keyword = e.target.value.trim();
+    render();
+  });
+
+  renderFilters();
+  render();
+  runTest();
+})();
+</script>
+</body>
+</html>

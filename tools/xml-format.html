@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XML 格式化 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>XML 格式化</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>原始 XML</span><span class="meta" id="leftMeta">0 字符</span></div>
+    <div class="cfg-bar">
+      <label>缩进
+        <select id="indent">
+          <option value="2" selected>2 空格</option>
+          <option value="4">4 空格</option>
+          <option value="tab">Tab</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="attrLine"> 每个属性单独一行</label>
+      <label><input type="checkbox" id="collapse"> 折叠空标签</label>
+      <button class="btn" id="copyBtn" type="button">复制</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+    <textarea id="left" spellcheck="false" placeholder="粘贴 XML，例如：&lt;root&gt;&lt;item id=&quot;1&quot;&gt;文本&lt;/item&gt;&lt;/root&gt;"></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>格式化结果</span><span class="meta" id="rightMeta">—</span></div>
+    <textarea id="right" spellcheck="false" readonly placeholder="格式化后的 XML 显示在这里"></textarea>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>保留 CDATA、注释与文本节点</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var left = $('left'), right = $('right'), statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  // 词法切分
+  function tokenize(xml) {
+    var tokens = [];
+    var i = 0, n = xml.length;
+
+    while (i < n) {
+      var c = xml[i];
+
+      if (c === '<') {
+        if (xml.substr(i, 9).toUpperCase() === '<![CDATA[') {
+          var e = xml.indexOf(']]>', i + 9);
+          e = e === -1 ? n : e + 3;
+          tokens.push({ t: 'cdata', v: xml.slice(i, e) });
+          i = e;
+          continue;
+        }
+        if (xml.substr(i, 4) === '<!--') {
+          var e2 = xml.indexOf('-->', i + 4);
+          e2 = e2 === -1 ? n : e2 + 3;
+          tokens.push({ t: 'comment', v: xml.slice(i, e2) });
+          i = e2;
+          continue;
+        }
+        if (xml.substr(i, 2) === '<?') {
+          var e3 = xml.indexOf('?>', i + 2);
+          e3 = e3 === -1 ? n : e3 + 2;
+          tokens.push({ t: 'decl', v: xml.slice(i, e3) });
+          i = e3;
+          continue;
+        }
+        if (xml.substr(i, 2) === '<!') {
+          var e4 = xml.indexOf('>', i + 2);
+          e4 = e4 === -1 ? n : e4 + 1;
+          tokens.push({ t: 'decl', v: xml.slice(i, e4) });
+          i = e4;
+          continue;
+        }
+        var end = xml.indexOf('>', i);
+        if (end === -1) end = n - 1;
+        var body = xml.slice(i + 1, end);
+        var selfClose = /\/ $/.test(body) || body.trim().charAt(body.trim().length - 1) === '/';
+        tokens.push({
+          t: 'tag',
+          closing: body.charAt(0) === '/',
+          selfClose: selfClose,
+          body: body
+        });
+        i = end + 1;
+        continue;
+      }
+
+      var nextLt = xml.indexOf('<', i);
+      if (nextLt === -1) nextLt = n;
+      var text = xml.slice(i, nextLt);
+      if (text.trim()) tokens.push({ t: 'text', v: text.trim() });
+      i = nextLt;
+    }
+    return tokens;
+  }
+
+  // 拆分标签属性，保留引号内的空格
+  function parseTag(body) {
+    var s = body.trim();
+    if (s.charAt(0) === '/') s = s.slice(1).trim();
+    if (s.charAt(s.length - 1) === '/') s = s.slice(0, -1).trim();
+    var parts = [];
+    var buf = '', quote = null;
+    for (var i = 0; i < s.length; i++) {
+      var c = s[i];
+      if (quote) {
+        buf += c;
+        if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") { quote = c; buf += c; continue; }
+      if (/\s/.test(c)) {
+        if (buf) { parts.push(buf); buf = ''; }
+        continue;
+      }
+      buf += c;
+    }
+    if (buf) parts.push(buf);
+    return parts;
+  }
+
+  function format(xml) {
+    var tokens = tokenize(xml);
+    var ind = $('indent').value;
+    var pad = ind === 'tab' ? '\t' : new Array(parseInt(ind, 10) + 1).join(' ');
+    var attrLine = $('attrLine').checked;
+    var collapse = $('collapse').checked;
+    var lines = [];
+    var depth = 0;
+
+    tokens.forEach(function (tok) {
+      if (tok.t === 'tag') {
+        var parts = parseTag(tok.body);
+        var name = parts.shift() || '';
+
+        if (tok.closing) depth = Math.max(0, depth - 1);
+
+        var open, attrStr = '';
+        if (attrLine && parts.length) {
+          attrStr = '\n' + parts.map(function (a) { return pad.repeat(depth + 1) + a; }).join('\n') +
+            '\n' + pad.repeat(depth);
+        } else if (parts.length) {
+          attrStr = ' ' + parts.join(' ');
+        }
+
+        if (tok.closing) {
+          open = pad.repeat(depth) + '</' + name + '>';
+        } else if (tok.selfClose && collapse) {
+          open = pad.repeat(depth) + '<' + name + attrStr + '/>';
+          depth = Math.max(0, depth - 1);
+        } else {
+          open = pad.repeat(depth) + '<' + name + attrStr + '>';
+          depth++;
+        }
+        lines.push(open);
+        return;
+      }
+
+      if (tok.t === 'text') {
+        lines.push(pad.repeat(depth) + tok.v);
+        return;
+      }
+
+      if (tok.t === 'cdata') {
+        var cd = tok.v;
+        var cm = cd.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
+        if (cm && cm[1].trim()) {
+          lines.push(pad.repeat(depth) + '<![CDATA[');
+          cm[1].split('\n').forEach(function (l) { lines.push(pad.repeat(depth + 1) + l.trim()); });
+          lines.push(pad.repeat(depth) + ']]>');
+        } else {
+          lines.push(pad.repeat(depth) + cd);
+        }
+        return;
+      }
+
+      lines.push(pad.repeat(depth) + tok.v.trim());
+    });
+
+    return lines.join('\n').trim();
+  }
+
+  function copyText() {
+    if (!right.value) { Toast.info('没有可复制的内容'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(right.value).then(function () { Toast.success('已复制 XML'); },
+        function () { Toast.error('复制失败'); });
+    } else {
+      right.select(); document.execCommand('copy'); Toast.success('已复制 XML');
+    }
+  }
+
+  function doFormat() {
+    var xml = left.value.trim();
+    if (!xml) { setStatus('请先粘贴 XML', 'error'); Toast.error('请先粘贴 XML'); return; }
+    var out = format(xml);
+    right.value = out;
+    $('rightMeta').textContent = out.split('\n').length + ' 行';
+    setStatus('格式化完成 · ' + out.split('\n').length + ' 行', 'ok');
+  }
+
+  var formatTimer = null;
+  function scheduleFormat() {
+    $('leftMeta').textContent = left.value.length.toLocaleString('en-US') + ' 字符';
+    clearTimeout(formatTimer);
+    formatTimer = setTimeout(doFormat, 150);
+  }
+
+  ['indent', 'attrLine', 'collapse'].forEach(function (id) {
+    $(id).addEventListener('change', scheduleFormat);
+  });
+
+  left.addEventListener('input', scheduleFormat);
+
+  $('copyBtn').addEventListener('click', copyText);
+  $('clearBtn').addEventListener('click', function () {
+    left.value = ''; right.value = '';
+    $('leftMeta').textContent = '0 字符';
+    $('rightMeta').textContent = '—';
+    setStatus('已清空', 'idle');
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); doFormat(); }
+  });
+})();
+</script>
+</body>
+</html>

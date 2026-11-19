@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文本行处理 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .opts { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .opts label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: 13px; cursor: pointer; }
+  .opts input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
+  .opts input[type="text"] { height: 28px; padding: 0 8px; font-size: 12px; width: 84px; }
+  .stat { color: var(--text-faint); font-size: 12px; }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>文本行处理</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>原始文本</span><span class="meta" id="leftMeta">0 行</span></div>
+    <div class="cfg-bar">
+      <label>排序
+        <select id="sort">
+          <option value="none" selected>不排序</option>
+          <option value="asc">升序</option>
+          <option value="desc">降序</option>
+          <option value="natural">自然排序</option>
+        </select>
+      </label>
+      <label>分隔
+        <select id="join">
+          <option value="\n" selected>换行</option>
+          <option value=",">逗号</option>
+          <option value=", ">逗号+空格</option>
+          <option value=" ">空格</option>
+          <option value="">无</option>
+        </select>
+      </label>
+      <div class="opts">
+        <label><input type="checkbox" id="trim"> 去首尾空格</label>
+        <label><input type="checkbox" id="noEmpty" checked> 去空行</label>
+        <label><input type="checkbox" id="noComment"> 去 # 注释</label>
+        <label><input type="checkbox" id="dedupe" checked> 去重</label>
+        <label><input type="checkbox" id="dedupeCase"> 去重忽略大小写</label>
+        <label><input type="checkbox" id="reverse"> 反转顺序</label>
+        <label><input type="checkbox" id="number"> 添加行号</label>
+        <label>前缀 <input type="text" id="prefix" placeholder="可选"></label>
+        <label>后缀 <input type="text" id="suffix" placeholder="可选"></label>
+        <label>过滤 <input type="text" id="filter" placeholder="正则"></label>
+        <label><select id="filterMode"><option value="include">保留匹配</option><option value="exclude">排除匹配</option></select></label>
+        <label><input type="checkbox" id="filterCase"> 区分大小写</label>
+      </div>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+    <textarea id="left" spellcheck="false" placeholder="每行一条，例如：&#10;apple&#10;banana&#10;apple&#10;cherry"></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>处理结果</span><span class="meta" id="rightMeta">—</span></div>
+    <textarea id="right" spellcheck="false" readonly placeholder="处理结果"></textarea>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span id="hint">全部在本地处理</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var left = $('left'), right = $('right'), statusEl = $('status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function naturalCompare(a, b) {
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  function process() {
+    var text = left.value;
+    if (!text) {
+      right.value = '';
+      $('rightMeta').textContent = '—';
+      $('hint').textContent = '全部在本地处理';
+      setStatus('请先输入文本', 'idle');
+      return;
+    }
+
+    var lines = text.split(/\r?\n/);
+    var original = lines.length;
+
+    if ($('trim').checked) lines = lines.map(function (l) { return l.trim(); });
+    if ($('noEmpty').checked) lines = lines.filter(function (l) { return l.trim() !== ''; });
+    if ($('noComment').checked) lines = lines.filter(function (l) { return !/^\s*#/.test(l); });
+
+    var filter = $('filter').value;
+    if (filter) {
+      try {
+        var re = new RegExp(filter, $('filterCase').checked ? '' : 'i');
+        lines = $('filterMode').value === 'include' ? lines.filter(function (l) { return re.test(l); })
+          : lines.filter(function (l) { return !re.test(l); });
+      } catch (e) {
+        setStatus('过滤正则无效：' + e.message, 'error');
+        Toast.error('过滤正则无效', e.message);
+        return;
+      }
+    }
+
+    if ($('dedupe').checked) {
+      var seen = {};
+      lines = lines.filter(function (l) {
+        var key = $('dedupeCase').checked ? l.toLowerCase() : l;
+        if (seen[key]) return false;
+        seen[key] = 1;
+        return true;
+      });
+    }
+
+    var sortMode = $('sort').value;
+    if (sortMode === 'asc') lines.sort();
+    else if (sortMode === 'desc') lines.sort().reverse();
+    else if (sortMode === 'natural') lines.sort(naturalCompare);
+
+    if ($('reverse').checked) lines.reverse();
+
+    if ($('prefix').value) {
+      var p = $('prefix').value.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+      lines = lines.map(function (l) { return p + l; });
+    }
+    if ($('suffix').value) {
+      var s = $('suffix').value.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+      lines = lines.map(function (l) { return l + s; });
+    }
+    if ($('number').checked) {
+      var width = String(lines.length).length;
+      lines = lines.map(function (l, i) { return String(i + 1).padStart(width, '0') + '. ' + l; });
+    }
+
+    var sep = $('join').value.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+    var out = lines.join(sep);
+    right.value = out;
+
+    $('rightMeta').textContent = lines.length + ' 行';
+    setStatus('处理完成 · ' + original + ' → ' + lines.length + ' 行', 'ok');
+    $('hint').textContent = '减少 ' + (original - lines.length) + ' 行';
+  }
+
+  var processTimer = null;
+  function scheduleProcess() {
+    $('leftMeta').textContent = left.value ? left.value.split(/\r?\n/).length + ' 行' : '0 行';
+    clearTimeout(processTimer);
+    processTimer = setTimeout(process, 150);
+  }
+  ['sort','join','trim','noEmpty','noComment','dedupe','dedupeCase','reverse','number','prefix','suffix','filter','filterMode','filterCase'].forEach(function (id) {
+    $(id).addEventListener('input', scheduleProcess);
+    $(id).addEventListener('change', scheduleProcess);
+  });
+  $('copyBtn').addEventListener('click', function () {
+    if (!right.value) { Toast.info('没有可复制的内容'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(right.value).then(function () { Toast.success('已复制'); },
+        function () { Toast.error('复制失败'); });
+    } else {
+      right.select(); document.execCommand('copy'); Toast.success('已复制');
+    }
+  });
+  $('clearBtn').addEventListener('click', function () {
+    left.value = ''; right.value = '';
+    $('leftMeta').textContent = '0 行';
+    $('rightMeta').textContent = '—';
+    $('hint').textContent = '全部在本地处理';
+    setStatus('已清空', 'idle');
+  });
+  left.addEventListener('input', scheduleProcess);
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); process(); }
+  });
+})();
+</script>
+</body>
+</html>

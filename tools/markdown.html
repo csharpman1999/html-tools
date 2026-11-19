@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown 预览 · HTML Tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/theme.js"></script>
+<script src="../assets/toast.js"></script>
+<style>
+  .md-preview {
+    flex: 1; min-height: 0; overflow: auto;
+    padding: 16px 20px; line-height: 1.75;
+    font-family: var(--font-sans); font-size: 14px; word-wrap: break-word;
+  }
+  .md-preview h1, .md-preview h2, .md-preview h3,
+  .md-preview h4, .md-preview h5, .md-preview h6 {
+    margin: 1.1em 0 .5em; line-height: 1.35; font-weight: 600;
+  }
+  .md-preview h1 { font-size: 1.9em; padding-bottom: .3em; border-bottom: 1px solid var(--border); }
+  .md-preview h2 { font-size: 1.5em; padding-bottom: .25em; border-bottom: 1px solid var(--border); }
+  .md-preview h3 { font-size: 1.25em; }
+  .md-preview h4 { font-size: 1.1em; }
+  .md-preview h5, .md-preview h6 { font-size: 1em; color: var(--text-dim); }
+  .md-preview p { margin: .6em 0; }
+  .md-preview a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .md-preview a:hover { color: var(--accent-hover); }
+  .md-preview strong { font-weight: 700; }
+  .md-preview em { font-style: italic; }
+  .md-preview ul, .md-preview ol { margin: .6em 0; padding-left: 26px; }
+  .md-preview li { margin: .2em 0; }
+  .md-preview li.task { list-style: none; margin-left: -20px; }
+  .md-preview input[type="checkbox"] { vertical-align: middle; accent-color: var(--accent); margin-right: 6px; }
+  .md-preview code {
+    font-family: var(--font-mono); font-size: .9em;
+    background: var(--surface-2); border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 4px;
+  }
+  .md-preview pre {
+    margin: .8em 0; padding: 12px 14px; overflow: auto;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  }
+  .md-preview pre code { background: none; border: 0; padding: 0; font-size: .92em; line-height: 1.6; }
+  .md-preview blockquote {
+    margin: .8em 0; padding: .5em 14px;
+    border-left: 3px solid var(--accent); background: var(--accent-soft);
+    color: var(--text-dim); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+  .md-preview blockquote p { margin: .25em 0; }
+  .md-preview table { border-collapse: collapse; margin: .8em 0; width: 100%; font-size: .95em; }
+  .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 6px 10px; }
+  .md-preview th { background: var(--surface-2); font-weight: 600; }
+  .md-preview tr:nth-child(even) td { background: var(--bg-soft); }
+  .md-preview hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
+  .md-preview .md-empty { color: var(--text-faint); }
+  .cfg-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg-soft); flex:none; }
+  .cfg-bar label { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); font-size:12px; }
+  .result-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 14px; border-top:1px solid var(--border); background:var(--bg-soft); flex:none; }
+</style>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="back" href="../index.html">← 工具箱</a>
+  <h1>Markdown 预览</h1>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main class="panes">
+  <section class="pane">
+    <div class="pane-head"><span>Markdown</span><span class="meta" id="meta">0 字符</span></div>
+    <div class="cfg-bar">
+      <button class="btn" id="sampleBtn" type="button">示例</button>
+      <button class="btn danger" id="clearBtn" type="button">清空</button>
+    </div>
+    <textarea id="input" spellcheck="false" placeholder="输入 Markdown 文本"></textarea>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span>预览</span><span class="meta" id="resMeta">—</span></div>
+    <div class="md-preview" id="preview"></div>
+    <div class="result-bar">
+      <button class="btn" id="copyBtn" type="button">复制 HTML</button>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span class="status" id="status" data-kind="idle">就绪</span>
+  <div class="spacer"></div>
+  <span>纯本地解析 · 输入已转义防注入</span>
+</footer>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var input = $('input'), preview = $('preview'), statusEl = $('status');
+  var lastHtml = '';
+  var timer = null;
+
+  var SAMPLE = [
+    "# Markdown 实时预览示例",
+    "",
+    "这是一个**粗体**段落，包含*斜体*文字和`行内代码`，以及一个[链接](https://example.com)。",
+    "",
+    "## 无序列表",
+    "",
+    "- 项目一",
+    "- 项目二",
+    "  - 子项目",
+    "- [x] 已完成任务",
+    "- [ ] 待完成任务",
+    "",
+    "### 有序列表",
+    "",
+    "1. 第一步",
+    "2. 第二步",
+    "3. 第三步",
+    "",
+    "> 这是一段引用文字，",
+    "> 可以跨多行显示。",
+    "",
+    "```js",
+    "function hello(name) {",
+    "  console.log('你好, ' + name); // < > & 会被转义",
+    "}",
+    "```",
+    "",
+    "| 语言 | 用途 | 评分 |",
+    "| :--- | :---: | ---: |",
+    "| JavaScript | 前端 | 9 |",
+    "| Python | 后端 | 8 |",
+    "",
+    "---",
+    "",
+    "分隔线如上，段落之间用空行分隔。"
+  ].join("\n");
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.setAttribute('data-kind', kind || 'idle');
+  }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeHref(url) {
+    var t = String(url).replace(/^\s+/, '');
+    if (/^(javascript|data|vbscript):/i.test(t)) return '#';
+    return url;
+  }
+
+  function inline(s) {
+    var codes = [];
+    s = String(s).replace(/`([^`]+)`/g, function (m, c) {
+      codes.push('<code>' + esc(c) + '</code>');
+      return '\u0000C' + (codes.length - 1) + '\u0000';
+    });
+    s = esc(s);
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, text, url) {
+      return '<a href="' + safeHref(url) + '" target="_blank" rel="noopener">' + text + '</a>';
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    s = s.replace(/\u0000C(\d+)\u0000/g, function (m, i) { return codes[+i]; });
+    s = s.replace(/\n/g, '<br>');
+    return s;
+  }
+
+  function isTableSep(l) {
+    return /^\s*\|?[\s:\-|]+\|?\s*$/.test(l) && l.indexOf('-') !== -1 && l.indexOf('|') !== -1;
+  }
+  function splitRow(l) {
+    var s = String(l).trim();
+    if (/^\|/.test(s)) s = s.slice(1);
+    if (/\|$/.test(s)) s = s.slice(0, -1);
+    return s.split('|');
+  }
+  function isListLine(l) {
+    return /^\s*[-*+]\s+/.test(l) || /^\s*\d+\.\s+/.test(l);
+  }
+  function isBlockStart(l) {
+    return /^\s*```/.test(l) || /^\s*#{1,6}\s+/.test(l) || /^\s*>\s?/.test(l) ||
+      /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l) || isListLine(l) || isTableSep(l);
+  }
+
+  function parse(src) {
+    var lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+    var out = [];
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i];
+
+      if (/^\s*```/.test(line)) {
+        var fence = line.match(/^\s*```\s*([\w-]*)/);
+        var lang = fence && fence[1] ? fence[1] : '';
+        var code = [];
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) { code.push(lines[i]); i++; }
+        if (i < lines.length) i++;
+        out.push('<pre><code' + (lang ? ' class="lang-' + esc(lang) + '"' : '') + '>' + esc(code.join('\n')) + '</code></pre>');
+        continue;
+      }
+
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
+
+      var h = line.match(/^\s*(#{1,6})\s+(.*)$/);
+      if (h) {
+        var n = h[1].length;
+        out.push('<h' + n + '>' + inline(h[2]) + '</h' + n + '>');
+        i++;
+        continue;
+      }
+
+      if (/^\s*>\s?/.test(line)) {
+        var q = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          q.push(lines[i].replace(/^\s*>\s?/, ''));
+          i++;
+        }
+        out.push('<blockquote>' + parse(q.join('\n')) + '</blockquote>');
+        continue;
+      }
+
+      if (line.indexOf('|') !== -1 && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        var header = splitRow(line);
+        var aligns = splitRow(lines[i + 1]).map(function (c) {
+          var t = c.trim();
+          if (/^:-+:$/.test(t)) return 'center';
+          if (/^:-+/.test(t)) return 'left';
+          if (/-+:$/.test(t)) return 'right';
+          return '';
+        });
+        i += 2;
+        var body = [];
+        while (i < lines.length && lines[i].indexOf('|') !== -1 && !/^\s*$/.test(lines[i]) && !isTableSep(lines[i])) {
+          body.push(splitRow(lines[i]));
+          i++;
+        }
+        var th = '<table><thead><tr>';
+        header.forEach(function (c, j) {
+          th += '<th' + (aligns[j] ? ' style="text-align:' + aligns[j] + '"' : '') + '>' + inline(c.trim()) + '</th>';
+        });
+        th += '</tr></thead><tbody>';
+        body.forEach(function (row) {
+          th += '<tr>';
+          row.forEach(function (c, j) {
+            th += '<td' + (aligns[j] ? ' style="text-align:' + aligns[j] + '"' : '') + '>' + inline((c || '').trim()) + '</td>';
+          });
+          th += '</tr>';
+        });
+        th += '</tbody></table>';
+        out.push(th);
+        continue;
+      }
+
+      if (isListLine(line)) {
+        var ordered = /^\s*\d+\.\s+/.test(line);
+        var items = [];
+        var hasTask = false;
+        while (i < lines.length && isListLine(lines[i])) {
+          var l = lines[i];
+          var m = ordered ? l.match(/^\s*\d+\.\s+(.*)$/) : l.match(/^\s*[-*+]\s+(.*)$/);
+          var content = m ? m[1] : '';
+          var task = content.match(/^\[([ xX])\]\s+(.*)$/);
+          if (task) {
+            hasTask = true;
+            var checked = task[1].toLowerCase() === 'x';
+            items.push('<li class="task"><input type="checkbox" disabled' + (checked ? ' checked' : '') + '> ' + inline(task[2]) + '</li>');
+          } else {
+            items.push('<li>' + inline(content) + '</li>');
+          }
+          i++;
+        }
+        var tag = ordered ? 'ol' : 'ul';
+        out.push('<' + tag + (hasTask ? ' class="task-list"' : '') + '>' + items.join('') + '</' + tag + '>');
+        continue;
+      }
+
+      if (/^\s*$/.test(line)) { i++; continue; }
+
+      var para = [line];
+      i++;
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(lines[i])) {
+        para.push(lines[i]);
+        i++;
+      }
+      out.push('<p>' + inline(para.join('\n')) + '</p>');
+    }
+    return out.join('\n');
+  }
+
+  function render() {
+    var text = input.value;
+    var n = text.length;
+    $('meta').textContent = n.toLocaleString('en-US') + ' 字符';
+    if (!text.trim()) {
+      lastHtml = '';
+      preview.innerHTML = '<div class="md-empty">预览区域（输入 Markdown 后实时显示）</div>';
+      $('resMeta').textContent = '—';
+      setStatus('0 字符 · 等待输入', 'idle');
+      return;
+    }
+    lastHtml = parse(text);
+    preview.innerHTML = lastHtml;
+    $('resMeta').textContent = '已渲染';
+    setStatus('已渲染 · ' + n.toLocaleString('en-US') + ' 字符', 'ok');
+  }
+
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(render, 150);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { Toast.success('已复制 HTML'); },
+        function () { fallbackCopy(text); });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); Toast.success('已复制 HTML'); }
+    catch (e) { Toast.error('复制失败'); }
+    document.body.removeChild(ta);
+  }
+
+  input.addEventListener('input', schedule);
+  $('sampleBtn').addEventListener('click', function () {
+    input.value = SAMPLE;
+    render();
+    Toast.info('已载入示例');
+  });
+  $('copyBtn').addEventListener('click', function () {
+    if (!lastHtml) { Toast.info('没有可复制的 HTML'); return; }
+    copyText(lastHtml);
+  });
+  $('clearBtn').addEventListener('click', function () {
+    input.value = '';
+    render();
+    setStatus('已清空', 'idle');
+  });
+
+  input.value = SAMPLE;
+  render();
+})();
+</script>
+</body>
+</html>
