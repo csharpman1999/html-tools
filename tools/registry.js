@@ -310,5 +310,12 @@ window.HTML_TOOLS = [
     desc: 'ASCII 码表查询与码点/字符互转，显示 UTF-8 字节与 HTML 实体。',
     tags: ['ASCII', 'Unicode', '码点', '字符'],
     badge: '§'
+  },
+  {
+    name: '二维码解析',
+    file: 'tools/qr-decode.html',
+    desc: '从图片中识别二维码内容，支持选择、拖放与粘贴，自动增强对比提升识别率。',
+    tags: ['二维码', 'QR', '解析', '图片'],
+    badge: 'Q?'
   }
 ];
